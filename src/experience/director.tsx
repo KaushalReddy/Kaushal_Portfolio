@@ -2,39 +2,75 @@
 
 import { useEffect, type RefObject } from "react";
 import type { Object3D } from "three";
+import { audio, type Cue } from "@/audio/audio";
+import type { ExpState } from "./machine";
 import { useExp } from "./store";
 import { helmToMast, resetToArrival } from "./sequences/helmToMast";
 
-let active: gsap.core.Timeline | undefined;
+type Run = { id: number; seq: ExpState["name"]; tl: gsap.core.Timeline; done: boolean };
 
-/** Completes the running cinematic instantly; its onComplete dispatches SEQ_DONE. */
-export function skipSequence() {
-  active?.progress(1);
+let runCount = 0;
+let active: Run | undefined;
+
+/** Dispatches SEQ_DONE at most once per run, and never for a run that is no longer current. */
+function finish(run: Run) {
+  if (run !== active || run.done) return;
+  run.done = true;
+  useExp.getState().dispatch({ type: "SEQ_DONE", seq: run.seq, runId: run.id });
 }
 
-/** The only bridge between experience state and GSAP: starts a sequence on state entry, reports completion. */
+function cancel() {
+  if (!active) return;
+  active.tl.kill();
+  // Interrupted (RESTART, NAVIGATE, unmount): silence its one-shots. A finished run's tail is left to ring out.
+  if (!active.done) audio.stopAll();
+  active = undefined;
+}
+
+/** Jumps the running cinematic to its end without firing its sound cues, then reports completion once. */
+export function skipSequence() {
+  const run = active;
+  if (!run || run.done) return;
+  run.tl.progress(1, true);
+  // progress(1, true) also suppresses onUpdate; replay those so tween-driven state (the camera rig) lands on its end values.
+  for (const t of run.tl.getChildren(true, true, false)) t.eventCallback("onUpdate")?.call(t);
+  finish(run);
+}
+
+function start(seq: ExpState["name"], make: (play: (cue: Cue) => void) => gsap.core.Timeline) {
+  const id = ++runCount;
+  // Cues check their run is still current, so a killed or replaced run can never sound.
+  const play = (cue: Cue) => {
+    if (active?.id === id && !active.done) audio.play(cue);
+  };
+  const run: Run = { id, seq, tl: make(play), done: false };
+  active = run;
+  run.tl.eventCallback("onComplete", () => finish(run));
+}
+
+/** The only bridge between experience state and GSAP. Returns the cleanup; exported for tests. */
+export function startDirector(getWheel: () => Object3D | null) {
+  const onEnter = (state: ExpState) => {
+    const w = getWheel();
+    if (!w) return;
+    cancel();
+    if (state.name === "arrival") resetToArrival(w);
+    if (state.name === "helm") start("helm", (play) => helmToMast(w, play));
+    // Later phases: sailReveal, setSail, travel, dock, contact.
+  };
+  // Any new state object ends the current run (RESTART, NAVIGATE retargets, SEQ_DONE) before the next one starts.
+  const unsubscribe = useExp.subscribe((s, prev) => {
+    if (s.state !== prev.state) onEnter(s.state);
+  });
+  // Mounted inside the scene's Suspense boundary, so this runs only once every asset has loaded.
+  useExp.getState().dispatch({ type: "LOADED" });
+  return () => {
+    unsubscribe();
+    cancel();
+  };
+}
+
 export function Director({ wheel }: { wheel: RefObject<Object3D | null> }) {
-  useEffect(() => {
-    const onEnter = (name: string) => {
-      const w = wheel.current;
-      if (!w) return;
-      active?.kill();
-      active = undefined;
-      if (name === "arrival") resetToArrival(w);
-      if (name === "helm") active = helmToMast(w);
-      // Later phases: sailReveal, setSail, travel, dock, contact.
-      active?.eventCallback("onComplete", () => useExp.getState().dispatch({ type: "SEQ_DONE" }));
-    };
-    const unsubscribe = useExp.subscribe((s, prev) => {
-      if (s.state.name !== prev.state.name) onEnter(s.state.name);
-    });
-    // Mounted inside the scene's Suspense boundary, so this runs only once every asset has loaded.
-    useExp.getState().dispatch({ type: "LOADED" });
-    return () => {
-      unsubscribe();
-      active?.kill();
-      active = undefined;
-    };
-  }, [wheel]);
+  useEffect(() => startDirector(() => wheel.current), [wheel]);
   return null;
 }

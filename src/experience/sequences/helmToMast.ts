@@ -1,6 +1,6 @@
 import gsap from "gsap";
 import { CatmullRomCurve3, Vector3, type Object3D } from "three";
-import { audio } from "@/audio/audio";
+import type { Cue } from "@/audio/audio";
 import { rig } from "@/scene/CameraRig";
 
 // Shot framing for the greybox ship (stern at +z, mast at z = -0.5). Retuned when the real ship lands.
@@ -18,12 +18,12 @@ export function resetToArrival(wheel: Object3D) {
   wheel.rotation.z = 0;
 }
 
-/** One continuous shot: wheel turns, camera glides helm → mast. The ship never moves. Skip = tl.progress(1). */
-export function helmToMast(wheel: Object3D) {
+/** One continuous shot: wheel turns, camera glides helm → mast. The ship never moves. Cues go through `play` (run-checked by the director). */
+export function helmToMast(wheel: Object3D, play: (cue: Cue) => void) {
   const shot = { p: 0 };
   return gsap
     .timeline()
-    .call(() => audio.play("wheelCreak"), [], 0)
+    .call(() => play("wheelCreak"), [], 0)
     .to(wheel.rotation, { z: -Math.PI * 0.75, duration: 1.6, ease: "back.out(1.4)" }, 0)
     .to(
       shot,

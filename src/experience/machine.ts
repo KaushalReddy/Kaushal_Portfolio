@@ -1,4 +1,4 @@
-// Pure experience state machine. No imports: runs under `node --test` and in the browser.
+// Pure experience state machine: no runtime imports, unit-tested with Vitest.
 
 export type Station = "skills" | "journey" | "projects" | "contact";
 
@@ -24,7 +24,7 @@ export type ExpEvent =
   | { type: "NO_WEBGL" }
   | { type: "RETRY" }
   | { type: "WHEEL" }
-  | { type: "SEQ_DONE" }
+  | { type: "SEQ_DONE"; seq: ExpState["name"]; runId: number }
   | { type: "SKIP" }
   | { type: "SELECT"; id: string }
   | { type: "CLOSE" }
@@ -35,7 +35,7 @@ export type ExpEvent =
 
 export const initialState: ExpState = { name: "loading" };
 
-// States that play a cinematic sequence; SKIP is handled by the director (it completes the timeline → SEQ_DONE).
+// States that play a cinematic sequence; SKIP is handled by the director (it completes the timeline → one SEQ_DONE).
 const SEQUENCE_NEXT: Partial<Record<ExpState["name"], ExpState>> = {
   helm: { name: "sailReveal" },
   sailReveal: { name: "techExplore" },
@@ -71,6 +71,8 @@ export function transition(state: ExpState, event: ExpEvent): ExpState {
       : { name: "arrival" };
   }
   if (event.type === "SEQ_DONE") {
+    // A late completion from a sequence the user already left (stale runIds are filtered by the director).
+    if (event.seq !== state.name) return state;
     if (state.name === "travelling") return STATION_STATE[state.target];
     return SEQUENCE_NEXT[state.name] ?? state;
   }
