@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { initialState, transition, type ExpEvent, type ExpState } from "./machine";
-import type { Quality } from "./quality";
+import { detectQuality, type Quality } from "./quality";
 
 type ExpStore = {
   state: ExpState;
@@ -23,7 +23,8 @@ export const useExp = create<ExpStore>()((set, get) => ({
   },
   muted: false,
   paused: false,
-  quality: "high",
+  // Detected up front so the first scene render already loads the right assets (server render: "high", never used).
+  quality: typeof window === "undefined" ? "high" : detectQuality(),
   setMuted: (muted) => set({ muted }),
   setPaused: (paused) => set({ paused }),
   setQuality: (quality) => set({ quality }),

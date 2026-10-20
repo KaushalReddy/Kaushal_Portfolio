@@ -1,0 +1,85 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useTexture } from "@react-three/drei";
+import { useThree } from "@react-three/fiber";
+import {
+  BackSide,
+  Color,
+  LinearFilter,
+  Matrix3,
+  Matrix4,
+  MathUtils,
+  RepeatWrapping,
+  SRGBColorSpace,
+  ShaderMaterial,
+  Vector2,
+} from "three";
+import { useExp } from "@/experience/store";
+import { BAND_DEG, SKY_BAND, SKY_YAW, ZENITH_FILL } from "./sky";
+
+// Static photographed sky: the sharp LDR band (horizon to 45°) on a dome, sampled with the same rotation as the HDR environment.
+const vertexShader = /* glsl */ `
+  varying vec3 vDir;
+  void main() {
+    vDir = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;
+    gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
+    gl_Position.z = gl_Position.w; // always at the far plane
+  }
+`;
+
+const fragmentShader = /* glsl */ `
+  uniform sampler2D uBand;
+  uniform mat3 uRot;      // world → photo direction (transpose of the sky yaw), as three does for envMapRotation
+  uniform vec2 uRange;    // band bottom/top elevation, radians
+  uniform vec3 uZenith;
+  varying vec3 vDir;
+  void main() {
+    vec3 d = uRot * normalize(vDir);
+    float el = asin(clamp(d.y, -1.0, 1.0));
+    vec2 uv = vec2(atan(d.z, d.x) / 6.28318530718 + 0.5, clamp((el - uRange.x) / (uRange.y - uRange.x), 0.0, 1.0));
+    vec3 col = texture2D(uBand, uv).rgb;
+    // Above the band: its own top row, fading into the measured top colour so the zenith has no seam or pinch.
+    col = mix(col, uZenith, smoothstep(uRange.y, uRange.y + 0.45, el));
+    gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+
+export function SkyBackdrop() {
+  const maxTexture = useThree((s) => s.gl.capabilities.maxTextureSize);
+  // Chosen once: a later PerformanceMonitor downgrade must not re-suspend the scene to swap the backdrop.
+  const [url] = useState(() =>
+    useExp.getState().quality === "high" && maxTexture >= 8192 ? SKY_BAND.high : SKY_BAND.adaptive,
+  );
+  const band = useTexture(url, (t) => {
+    t.colorSpace = SRGBColorSpace;
+    t.wrapS = RepeatWrapping;
+    t.generateMipmaps = false; // ~1 texel per pixel at 45° FOV, and no mip seam at the atan wrap
+    t.minFilter = LinearFilter;
+  });
+
+  const material = useMemo(() => {
+    const rot = new Matrix3().setFromMatrix4(new Matrix4().makeRotationY(SKY_YAW)).transpose();
+    return new ShaderMaterial({
+      vertexShader,
+      fragmentShader,
+      uniforms: {
+        uBand: { value: band },
+        uRot: { value: rot },
+        uRange: { value: new Vector2(MathUtils.degToRad(BAND_DEG.bottom), MathUtils.degToRad(BAND_DEG.top)) },
+        uZenith: { value: new Color(ZENITH_FILL) },
+      },
+      side: BackSide,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false, // the JPEG is already tone-mapped: show it as photographed
+    });
+  }, [band]);
+
+  return (
+    <mesh material={material} renderOrder={-1} frustumCulled={false}>
+      <sphereGeometry args={[1000, 64, 32]} />
+    </mesh>
+  );
+}

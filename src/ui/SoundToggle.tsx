@@ -36,8 +36,30 @@ export function SoundToggle({ className }: { className: string }) {
 
   return (
     <span className="flex flex-col items-end">
-      <button className={className} onClick={toggle} aria-describedby={ios ? "ios-sound-note" : undefined}>
-        {muted ? "Sound off" : "Sound on"}
+      <button
+        className={className}
+        onClick={toggle}
+        aria-pressed={muted}
+        aria-label="Mute sound"
+        aria-describedby={ios ? "ios-sound-note" : undefined}
+      >
+        <svg
+          aria-hidden
+          viewBox="0 0 24 24"
+          className="size-5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M11 5 6 9H3v6h3l5 4z" />
+          {muted ? (
+            <path d="m16 9 6 6m0-6-6 6" />
+          ) : (
+            <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+          )}
+        </svg>
       </button>
       {ios && !muted && (
         <span id="ios-sound-note" className="mt-1 text-xs text-[#163f63]">

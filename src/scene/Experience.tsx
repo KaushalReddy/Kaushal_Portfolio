@@ -7,7 +7,7 @@ import gsap from "gsap";
 import type { Group } from "three";
 import { audio } from "@/audio/audio";
 import { Director } from "@/experience/director";
-import { PROFILES, detectQuality } from "@/experience/quality";
+import { PROFILES } from "@/experience/quality";
 import { HELM_CAMERA } from "@/experience/sequences/helmToMast";
 import { useExp } from "@/experience/store";
 import { watchTabVisibility } from "@/experience/visibility";
@@ -30,7 +30,6 @@ export default function Experience() {
 
   useEffect(() => {
     if (!hasWebGL2()) return useExp.getState().dispatch({ type: "NO_WEBGL" });
-    useExp.getState().setQuality(detectQuality());
     audio.load();
     // ?test=fast runs every timeline 50× faster for end-to-end tests.
     if (new URLSearchParams(location.search).get("test") === "fast") gsap.globalTimeline.timeScale(50);

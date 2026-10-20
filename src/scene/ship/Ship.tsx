@@ -1,7 +1,7 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type Ref } from "react";
-import { useCursor, useGLTF } from "@react-three/drei";
+import { useLayoutEffect, useRef, type Ref } from "react";
+import { useGLTF } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { MathUtils, type Group, type Mesh, type MeshStandardMaterial } from "three";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
@@ -11,7 +11,7 @@ import { DRAFT, INERTIA, targetPose } from "./buoyancy";
 
 // Poly Haven "Ship Pinnace" (CC0, see ASSETS.md): metres, bow towards +z, keel at y = -2.4.
 export const SHIP_URL = "/models/ship-pinnace.glb";
-/** Greybox wheel stand-in on the quarterdeck; Phase 2 replaces it with the wheel split out of the model in Blender. */
+/** Greybox wheel stand-in on the quarterdeck (visual only; Begin Voyage starts the glide). Phase 2 replaces it with the wheel split out of the model in Blender. */
 export const HELM_POSITION: [number, number, number] = [0, 6.4, -9.6];
 
 const ktx2 = new KTX2Loader().setTranscoderPath("/basis/");
@@ -42,10 +42,6 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
     });
   }, [scene]);
 
-  const canTakeHelm = useExp((s) => s.state.name === "arrival");
-  const [hovered, setHovered] = useState(false);
-  useCursor(hovered && canTakeHelm);
-
   // Rides the same Gerstner surface the ocean shader draws (same clock, same wave count).
   useFrame(({ clock }, dt) => {
     const g = hull.current;
@@ -61,18 +57,7 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
     <group ref={hull} position-y={-DRAFT}>
       <primitive object={scene} />
 
-      <group
-        ref={wheelRef}
-        name="Wheel"
-        position={HELM_POSITION}
-        scale={1.4}
-        onClick={(e) => {
-          e.stopPropagation();
-          useExp.getState().dispatch({ type: "WHEEL" });
-        }}
-        onPointerOver={() => setHovered(true)}
-        onPointerOut={() => setHovered(false)}
-      >
+      <group ref={wheelRef} name="Wheel" position={HELM_POSITION} scale={1.4}>
         <mesh>
           <torusGeometry args={[0.55, 0.05, 12, 32]} />
           <meshStandardMaterial color="#5a3420" />

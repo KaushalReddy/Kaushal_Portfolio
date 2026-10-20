@@ -8,7 +8,7 @@ Approved plan (original + revision + revised opening, 2026-10-20), condensed. Th
 |---|---|
 | 0: Greybox prototype | ✅ Done (`main`, efefe4a). Vercel deploy and reference-site review still open. |
 | 0.5: Hardening (Vitest, GSAP run lifecycle, typed content) | ✅ Done (merged to `main`). KTX2 proof deferred to Phase 1. |
-| 1: Ship and ocean foundation | On branch `phase-1`. Look pass committed (274e5f3). Revised-opening change pending: arrival must show only the ship + Begin Voyage (see Phase 1 row). Ship GLB 10.2 MB. |
+| 1: Ship and ocean foundation | On branch `phase-1`. Revised opening + photographed sky committed, awaiting owner review. Ship GLB 9.9 MB; initial download 12.2 MB (high) / 11.8 MB (adaptive), measured. |
 | 2–7 | Not started |
 
 ## Working rules
@@ -123,7 +123,7 @@ Each phase ends with a gate: acceptance met, `npm run check` + `npm run e2e` gre
 | **3: Tech constellation** | **Starts only after the Phase 2 gate.** Instanced icon planes with cyan Fresnel plug into the `iconsAppear` hook; layout per group; hover/tap + mirrored DOM list, enabled only in `techExplore`; TechPanel; Set Sail | Only `display: "constellation"` techs with a usage text render; keyboard reachable |
 | **4: Sailing and soundscape** | Route spline + stations, setSail acceleration, wake + foam, icons recede, **follow camera + mode switching in `travel`**, layered audio, `travel` between any stations (NAVIGATE from `arrival`/`intro`/`sailReveal` applies end poses first), optional bloom (measured) | Nav works from every state; hidden tab pauses everything |
 | **5: Learning journey** | Markers from `journey.ts` by kind, panels, next/prev | Adding a data entry adds a marker with no code change |
-| **6: Ports and contact** | Grand Prix Pier (APEX F1, recorded preview video, not a live iframe), Twin Quays (ReConnect), optional third dock, Captain's Log board for the rest; docking; contact horizon + copy-email; Restart. Record APEX F1 preview footage. **Contact horizon is a golden-hour sunset** (warm sky, cream sails lit gold): the voyage runs midday (arrival) → sunset (contact), so `SUN`, sky colours and fog become time-of-day parameters tweened along the route. | No invented facts; contact one click from anywhere |
+| **6: Ports and contact** | Grand Prix Pier (APEX F1, recorded preview video, not a live iframe), Twin Quays (ReConnect), optional third dock, Captain's Log board for the rest; docking; contact horizon + copy-email; Restart. Record APEX F1 preview footage. **Contact horizon is a golden-hour sunset** (warm sky, cream sails lit gold): the voyage runs midday (arrival) → sunset (contact), so `SUN`, sky colours and fog become time-of-day parameters tweened along the route. The sunset sky uses Poly Haven **"kloppenheim_06_puresky"** (CC0), prepared like the midday sky (sharp LDR band backdrop + 1K HDR environment). | No invented facts; contact one click from anywhere |
 | **7: Release** | Device profiling, asset budget, WebGL context-loss recovery, SEO/OG, a11y audit, cross-browser (Chromium, WebKit, Firefox, real iOS), Lighthouse, Vercel production | Targets met or gaps documented; owner sign-off |
 
 ### Phase 2 acceptance
@@ -178,7 +178,7 @@ Cue map: ocean + wind beds (start on first gesture), wheelCreak, hullCreak (rand
 | Ship textures | 2K | 1K + LOD |
 | Ocean | 6 waves + foam | 3–4 waves |
 | Postprocessing | selective bloom + SMAA | none |
-| Initial download | ≤ ~8 MB | ≤ ~5 MB |
+| Initial download | ~12.2 MB measured (provisional; was ≤ ~8 MB) | ~11.8 MB measured (provisional; was ≤ ~5 MB) |
 
 Arrival paints the sky colour and the Begin Voyage button immediately (DOM), before the 3D bundle loads. Every 3D interaction has a DOM mirror; Esc closes panels; focus trapped in panels; reduced motion = cuts/fades; WCAG AA contrast; 44 px touch targets; `/lite` has all content.
 

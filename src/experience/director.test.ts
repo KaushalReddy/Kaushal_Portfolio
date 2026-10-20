@@ -27,7 +27,7 @@ beforeEach(() => {
   useExp.setState({ state: initialState });
   dispatched = [];
   stop = startDirector(() => wheel);
-  send({ type: "WHEEL" });
+  send({ type: "BEGIN_VOYAGE" });
 });
 
 afterEach(() => {
@@ -48,7 +48,6 @@ test("skip lands the camera, fires no unreached cues and dispatches once", () =>
   expect(seqDone()).toHaveLength(1);
   expect(audio.play).not.toHaveBeenCalled();
   expect(rig.target.y).toBeCloseTo(MAST_CAMERA.target.y); // the replayed onUpdate ran
-  expect(rig.framing).toBe(0); // arrival lens shift fully released
 });
 
 test("skip after a cue fired does not replay it", () => {
@@ -72,7 +71,7 @@ test("restart mid-sequence kills the run, stops its sound and ignores its late c
   expect(state()).toBe("arrival");
   expect(audio.stopAll).toHaveBeenCalledTimes(1);
 
-  send({ type: "WHEEL" });
+  send({ type: "BEGIN_VOYAGE" });
   old.progress(1); // a stale run finishing late
   expect(seqDone()).toHaveLength(0);
   expect(audio.play).toHaveBeenCalledTimes(1);
@@ -102,7 +101,7 @@ test("StrictMode-style double mount runs one sequence", () => {
   stop = startDirector(() => wheel);
   stop();
   stop = startDirector(() => wheel);
-  send({ type: "WHEEL" });
+  send({ type: "BEGIN_VOYAGE" });
   expect(gsap.globalTimeline.getChildren(false, false, true)).toHaveLength(1);
   timeline().progress(1);
   expect(seqDone()).toHaveLength(1);

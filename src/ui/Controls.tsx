@@ -18,8 +18,8 @@ export function Controls() {
         {name === "helm" ? "Taking command of the ship" : ""}
       </p>
       {name === "arrival" && (
-        <button className={button} onClick={() => dispatch({ type: "WHEEL" })}>
-          Take the helm
+        <button className={button} onClick={() => dispatch({ type: "BEGIN_VOYAGE" })}>
+          Begin Voyage
         </button>
       )}
       {CINEMATIC.has(name) && (

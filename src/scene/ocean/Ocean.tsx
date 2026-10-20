@@ -129,8 +129,12 @@ function oceanMaterial() {
         // Foam: whitecaps where crests are squeezed, and white water lapping the hull, both broken up by noise.
         float n = foamNoise(vWorld.xz);
         float streak = vnoise(vWorld.xz * vec2(2.6, 0.9) + uTime * 0.1);
-        float whitecap = smoothstep(0.79, 0.66, vJacobian) * smoothstep(0.45, 0.75, n * 0.6 + streak * 0.4);
-        float hullBand = smoothstep(2.1, 1.0, hull) * smoothstep(0.25, 0.6, n + 0.25 * sin(uTime * 1.3 + vWorld.z));
+        // Close to the camera a whitecap is a large blotch; keep only a faint streak there.
+        float camDist = length(vViewPosition);
+        float whitecap = smoothstep(0.79, 0.66, vJacobian) * smoothstep(0.45, 0.75, n * 0.6 + streak * 0.4)
+          * mix(0.15, 1.0, smoothstep(45.0, 150.0, camDist));
+        // The hull's real waterline sits at ellipse value ≈ 1.3 (stern) to 1.55 (sides); the band hugs it.
+        float hullBand = smoothstep(1.9, 1.3, hull) * smoothstep(0.3, 0.65, n + 0.25 * sin(uTime * 1.3 + vWorld.z));
         float foam = clamp(max(whitecap, hullBand), 0.0, 1.0);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.95, 0.97), foam);
         roughnessFactor = mix(roughnessFactor, 0.9, foam);`,

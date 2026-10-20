@@ -47,3 +47,4 @@ next-env.d.ts
 # raw art sources too large for git (only optimized output in public/ is committed)
 /assets-src/*.zip
 /assets-src/ship-pinnace/
+/assets-src/sky/

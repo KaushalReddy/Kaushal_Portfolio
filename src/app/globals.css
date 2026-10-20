@@ -7,7 +7,7 @@
 
 /* Sky colour behind the canvas so there is no flash before WebGL starts. */
 body {
-  background: #9fd3f5;
+  background: #4a6aa8; /* upper sky of the photographed backdrop */
   color: #0b2a45;
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }

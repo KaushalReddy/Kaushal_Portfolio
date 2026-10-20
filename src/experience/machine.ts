@@ -23,7 +23,7 @@ export type ExpEvent =
   | { type: "FAILED" }
   | { type: "NO_WEBGL" }
   | { type: "RETRY" }
-  | { type: "WHEEL" }
+  | { type: "BEGIN_VOYAGE" }
   | { type: "SEQ_DONE"; seq: ExpState["name"]; runId: number }
   | { type: "SKIP" }
   | { type: "SELECT"; id: string }
@@ -88,7 +88,7 @@ export function transition(state: ExpState, event: ExpEvent): ExpState {
     case "error":
       return event.type === "RETRY" ? { name: "loading" } : state;
     case "arrival":
-      return event.type === "WHEEL" ? { name: "helm" } : state;
+      return event.type === "BEGIN_VOYAGE" ? { name: "helm" } : state;
     case "techExplore":
       if (event.type === "SELECT") return { name: "techExplore", selected: event.id };
       if (event.type === "CLOSE") return { name: "techExplore" };
