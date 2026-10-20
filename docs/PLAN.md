@@ -25,7 +25,7 @@ Approved plan (original + revision + revised opening, 2026-10-20), condensed. Th
 ## Experience flow (confirmed; revised opening overrides the original)
 
 1. **Arrival:** only the ship (furled cream sails, bobbing, never sailing forward), ocean, sky, and one **Begin Voyage** button. No intro, no icons, no panels. Name stays in `<title>`, metadata and a visually hidden `<h1>`. **Drag to orbit** the ship within limits (see Interactive helm); Begin Voyage stays visible throughout.
-2. **Entering the helm:** Begin Voyage → one continuous camera glide to the steering wheel; wheel nudges, rigging creaks. The ship never moves forward. **The visitor drives the glide:** Begin Voyage auto-plays the first ~10%, then the hint "Scroll to approach the helm"; scroll/trackpad/swipe/↓ scrub the rest; a Continue button auto-plays. The glide starts from the current orbit pose (no jump).
+2. **Entering the helm:** Begin Voyage → one continuous camera glide to the steering wheel; wheel nudges, rigging creaks. The ship never moves forward. **The glide always auto-plays** as one even motion (no scroll, no stages; Skip jumps to the end). It starts from the current orbit pose (no jump).
 3. **Introduction:** when the glide lands, the intro fades in: name, tagline, short introduction, optional résumé link. A hint "Scroll to unfurl the sail" plus an **Unfurl** button. At the helm the visitor can **look around** (mouse move / drag off the wheel) and **turn the wheel** (drag on it, or ←/→ via its DOM mirror).
 4. **Sail reveal (scroll-driven):** a deliberate scroll/swipe/key scrubs the reveal: camera helm → mast, ropes tighten, cream sail unfurls and catches wind, synced sounds, and cyan tech icons materialise **as the sail opens** (last ~30% of the reveal).
 5. **Tech exploration → Set Sail:** hover/focus/select icons for compact panels; a subtle Set Sail control.
@@ -40,7 +40,7 @@ DOM (accessible, indexable) in a reserved screen region: left third on desktop w
 ### Interactive helm (confirmed 2026-10-20; implemented in Phase 2)
 
 - **Orbit at arrival:** drag to orbit the ship within limits: azimuth about ±60° around the arrival framing, elevation about 5–35°, no zoom, never below the water. Damped inertia. A custom rig layer, **not** drei OrbitControls: CameraRig stays the sole camera owner. Begin Voyage is always visible.
-- **Visitor-driven glide (`enteringHelm`):** Begin Voyage auto-plays the first ~10% toward the helm, then shows "Scroll to approach the helm". Scroll/trackpad/swipe/↓ keys scrub the rest through the **same GSAP Observer controller as the sail reveal**, extracted as a shared generic scrub controller (normalised and clamped deltas, 400 ms momentum guard, reversible until commit, commit at 100% or >85% + 1 s idle). A **Continue** button auto-plays to the end. The glide starts from the current orbit pose: the path's first point is the live camera pose, so there is no jump.
+- **Auto-played glide (`enteringHelm`; owner decision 2026-10-20, replaces the visitor-driven scrub):** Begin Voyage plays the whole glide to the helm as one even motion: a single arc-length-sampled curve, one ease driving position, aim, FOV and the ship hand-over (implemented in Phase 1). No scroll input during the glide; Skip jumps to the end. In Phase 2 it starts from the current orbit pose: the path's first point is the live camera pose, so there is no jump.
 - **Look around at the helm (`intro`):** mouse move, or touch-drag that starts off the wheel, offsets the gaze by about ±12° yaw and ±6° pitch, damped, drifting back to centre when idle. Disabled during scrubs.
 - **Turn the wheel (`intro`):** a drag that starts on the wheel spins it around its hub, with momentum, damping and a gentle spring back to centre. Creak cues are rate-limited by angular speed. A DOM mirror button supports ←/→ keys.
 
@@ -51,12 +51,12 @@ DOM (accessible, indexable) in a reserved screen region: left third on desktop w
 | State | Gesture → action |
 |---|---|
 | `arrival` | drag → orbit |
-| `enteringHelm` | scroll / vertical swipe / ↓ → scrub the glide; Continue button → auto-play |
+| `enteringHelm` | none: the glide auto-plays (gestures ignored; Skip button available) |
 | `intro` | mouse move, or drag starting off the wheel → look; drag starting on the wheel → spin; scroll / vertical swipe → `REVEAL_START` |
 
 The Observer ignores gestures that start on the wheel (raycast hit) or inside panels, so a wheel drag can never start the reveal.
 
-**Reduced motion:** no orbit inertia, no look-around; the glide is a crossfade triggered by the Continue button; the wheel spins without momentum.
+**Reduced motion:** no orbit inertia, no look-around; the glide is a short crossfade to the helm, played automatically; the wheel spins without momentum.
 
 ### Scroll interaction: GSAP Observer (not ScrollTrigger)
 
@@ -120,11 +120,11 @@ Guards:
 | Skip duplicates/sounds | `progress(1, true)` + replayed onUpdate + one `SEQ_DONE`; no pending cues fire |
 | Inconsistent pose after nav | Every sequence has `endPose()` and `reset()`. NAVIGATE from `arrival`/`intro`/`sailReveal` cancels the run, applies earlier end poses (sail open; icons placed for Skills or receded for later stations), switches camera mode, then plays `travel`. RESTART calls `reset()` on everything (sail furled, icons hidden). |
 
-Interactive-helm states: `arrival` gains the orbit layer; `enteringHelm` becomes a scrubbed (not only auto-played) sequence driven by the shared scrub controller — `SEQ_DONE(enteringHelm)` fires once at commit; skip/NAVIGATE/RESTART keep the run-ID rules. `intro` gains the look and wheel-spin layers (no state change; both reset on RESTART).
+Interactive-helm states: `arrival` gains the orbit layer; `enteringHelm` stays an auto-played sequence (`SEQ_DONE(enteringHelm)` once on completion or Skip); skip/NAVIGATE/RESTART keep the run-ID rules. `intro` gains the look and wheel-spin layers (no state change; both reset on RESTART).
 
 Camera modes: world space at arrival → **ship-relative** for helm/intro/sailReveal (on deck, follows the bob with damping; CameraRig only *reads* the ship transform owned by buoyancy) → follow camera for the voyage; `travel` switches modes.
 
-Added ownership: reveal progress, glide progress, sail unfurl and rope tension, icon group dissolve/opacity and the wheel nudge (outer wheel group) → GSAP. Orbit offset → orbit controller (arrival only). Look offset → look controller (intro only). Wheel spin (inner wheel group) → useFrame physics. Sail billow → render loop (a shader uniform), with its **strength** tweened by GSAP. Icon float → render-loop child groups. Intro fade → CSS on the DOM.
+Added ownership: reveal progress, glide progress (auto-played), sail unfurl and rope tension, icon group dissolve/opacity and the wheel nudge (outer wheel group) → GSAP. Orbit offset → orbit controller (arrival only). Look offset → look controller (intro only). Wheel spin (inner wheel group) → useFrame physics. Sail billow → render loop (a shader uniform), with its **strength** tweened by GSAP. Icon float → render-loop child groups. Intro fade → CSS on the DOM.
 
 ### Sequence lifecycle (run lifecycle implemented in 0.5, hidden-tab pause in Phase 1; keep it)
 
@@ -142,7 +142,7 @@ Each phase ends with a gate: acceptance met, `npm run check` + `npm run e2e` gre
 | Phase | Scope | Gate |
 |---|---|---|
 | **1: Ship and ocean** | Gerstner ocean (Fresnel sapphire → turquoise, sun specular, env reflection), CPU buoyancy, sky + 2–4 clouds, sun + HDRI + tone mapping, quality profiles, **persistent SoundToggle** (localStorage, guarded), **canvas error boundary** (Retry + /lite), **Nav stubs** dispatching NAVIGATE + Text version link, **full /lite from content**. **Revised opening:** arrival shows only the ship + **Begin Voyage** (rename "Take the helm", event `BEGIN_VOYAGE`), nav collapsed into a menu icon + sound icon; remove the visible hero name/identity from arrival (keep `<title>`, metadata, visually hidden `<h1>`). Begin Voyage still plays the existing glide until Phase 2 replaces it. | Owner approves the arrival look; ship rides waves without clipping; arrival shows no intro/icons/panels |
-| **2: Helm, intro and sail reveal** | **Blender:** split the wheel (pivot at hub), furled → open sails (`Sail_*` with an `Unfurl` key, or the rolled-sail fallback), `Rope_*`; the Pinnace has none of these separated. **Order:** **2a camera interactivity** (orbit, visitor-driven glide via the shared scrub controller, look-around; no Blender dependency) → **2b wheel turning** (stand-in first, the real wheel after the Blender split) → **2c sail reveal**. **Code:** state machine update (`REVEAL_START`; `enteringHelm`/`intro` already exist since Phase 1); `enteringHelm` glide to the wheel (exists; becomes scrubbed); intro panel; Observer reveal controller; scrubbed `sailReveal` timeline with labels `ropesTight` / `haul` / `unfurl` / `catchWind` / `iconsAppear`; **placeholder icon hook** (a few cyan points) so the hand-off is testable before Phase 3; first-forward-crossing cues + velocity-driven rustle loop; Unfurl button + keys; reduced-motion variant; `endPose()`/`reset()` on every sequence; ship-relative camera. | See Phase 2 acceptance below |
+| **2: Helm, intro and sail reveal** | **Blender:** split the wheel (pivot at hub), furled → open sails (`Sail_*` with an `Unfurl` key, or the rolled-sail fallback), `Rope_*`; the Pinnace has none of these separated. **Order:** **2a camera interactivity** (orbit, glide starting from the orbit pose, look-around; no Blender dependency) → **2b wheel turning** (stand-in first, the real wheel after the Blender split) → **2c sail reveal**. **Code:** state machine update (`REVEAL_START`; `enteringHelm`/`intro` already exist since Phase 1); `enteringHelm` auto-played glide to the helm (exists); intro panel; Observer reveal controller; scrubbed `sailReveal` timeline with labels `ropesTight` / `haul` / `unfurl` / `catchWind` / `iconsAppear`; **placeholder icon hook** (a few cyan points) so the hand-off is testable before Phase 3; first-forward-crossing cues + velocity-driven rustle loop; Unfurl button + keys; reduced-motion variant; `endPose()`/`reset()` on every sequence; ship-relative camera. | See Phase 2 acceptance below |
 | **3: Tech constellation** | **Starts only after the Phase 2 gate.** Instanced icon planes with cyan Fresnel plug into the `iconsAppear` hook; layout per group; hover/tap + mirrored DOM list, enabled only in `techExplore`; TechPanel; Set Sail | Only `display: "constellation"` techs with a usage text render; keyboard reachable |
 | **4: Sailing and soundscape** | Route spline + stations, setSail acceleration, wake + foam, icons recede, **follow camera + mode switching in `travel`**, layered audio, `travel` between any stations (NAVIGATE from `arrival`/`intro`/`sailReveal` applies end poses first), optional bloom (measured) | Nav works from every state; hidden tab pauses everything |
 | **5: Learning journey** | Markers from `journey.ts` by kind, panels, next/prev | Adding a data entry adds a marker with no code change |
@@ -166,10 +166,10 @@ Each phase ends with a gate: acceptance met, `npm run check` + `npm run e2e` gre
 | 11 | Performance | Provisional targets on the MacBook Air + owner's phone(s); not claimed until measured |
 | 12 | Orbit limits hold | Vitest: orbit controller clamps azimuth ±60°, elevation 5–35°, never below the water, no zoom |
 | 13 | The glide starts from the orbit pose without a jump | Vitest: first glide frame = last orbit pose (position/target within ε) |
-| 14 | Momentum guard | Vitest on the shared scrub controller: input within 400 ms of enabling is ignored, for the glide and the reveal |
+| 14 | Momentum guard | Vitest on the Observer reveal controller: input within 400 ms of enabling is ignored; scroll during `enteringHelm` does nothing |
 | 15 | A wheel drag never triggers the reveal | e2e: drag on the wheel in `intro` → still `intro`, wheel rotated |
-| 16 | Keyboard/button paths | e2e: Continue + ↓ for the glide; wheel DOM mirror + ←/→ |
-| 17 | Reduced-motion variants | e2e with `reducedMotion: "reduce"`: no orbit inertia, no look-around, glide crossfade via Continue, wheel spin without momentum |
+| 16 | Keyboard/button paths | e2e: Begin Voyage and Skip by keyboard for the glide; wheel DOM mirror + ←/→ |
+| 17 | Reduced-motion variants | e2e with `reducedMotion: "reduce"`: no orbit inertia, no look-around, glide as an automatic crossfade, wheel spin without momentum |
 
 Parallel tracks: **A** art (ship rigging, harbor/landmarks, icon atlas), **B** audio (sourcing, licensing, mastering), **C** content (owner writes descriptions). Phases 5 and 6a can run in parallel after Phase 4.
 
