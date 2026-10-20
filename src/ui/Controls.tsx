@@ -3,7 +3,14 @@
 import { skipSequence } from "@/experience/director";
 import { useExp } from "@/experience/store";
 
-const CINEMATIC = new Set(["helm", "sailReveal", "departing", "docking", "contactApproach", "travelling"]);
+const CINEMATIC = new Set([
+  "enteringHelm",
+  "sailReveal",
+  "departing",
+  "docking",
+  "contactApproach",
+  "travelling",
+]);
 
 // DOM mirrors of 3D interactions (keyboard, screen readers, tests). data-exp-state exposes the machine state.
 export function Controls() {
@@ -15,7 +22,7 @@ export function Controls() {
   return (
     <div data-exp-state={name} className="fixed inset-x-0 bottom-8 z-10 flex justify-center gap-3 px-4">
       <p className="sr-only" aria-live="polite">
-        {name === "helm" ? "Taking command of the ship" : ""}
+        {name === "enteringHelm" ? "Approaching the helm" : name === "intro" ? "At the helm" : ""}
       </p>
       {name === "arrival" && (
         <button className={button} onClick={() => dispatch({ type: "BEGIN_VOYAGE" })}>

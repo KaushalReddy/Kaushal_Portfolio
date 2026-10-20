@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("arrival shows only the ship and Begin Voyage, which starts the glide to the sail reveal", async ({
+test("arrival shows only the ship and Begin Voyage, which glides to the helm and rests there", async ({
   page,
 }) => {
   await page.goto("/?test=fast");
@@ -12,14 +12,14 @@ test("arrival shows only the ship and Begin Voyage, which starts the glide to th
   // Only Begin Voyage plus the two corner icons (sound, menu).
   await expect(page.getByRole("button").filter({ visible: true })).toHaveCount(3);
   await page.getByRole("button", { name: "Begin Voyage" }).click();
-  await expect(state).toHaveAttribute("data-exp-state", "sailReveal");
+  await expect(state).toHaveAttribute("data-exp-state", "intro");
 });
 
 test("skip completes the cinematic immediately", async ({ page }) => {
   await page.goto("/"); // normal speed
   await page.getByRole("button", { name: "Begin Voyage" }).click();
   await page.getByRole("button", { name: "Skip" }).click();
-  await expect(page.locator("[data-exp-state]")).toHaveAttribute("data-exp-state", "sailReveal");
+  await expect(page.locator("[data-exp-state]")).toHaveAttribute("data-exp-state", "intro");
 });
 
 test("lite page renders without 3D", async ({ page }) => {

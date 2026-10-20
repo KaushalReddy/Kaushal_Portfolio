@@ -7,7 +7,8 @@ export type ExpState =
   | { name: "error" }
   | { name: "fallback" }
   | { name: "arrival" }
-  | { name: "helm" }
+  | { name: "enteringHelm" }
+  | { name: "intro" }
   | { name: "sailReveal" }
   | { name: "techExplore"; selected?: string }
   | { name: "departing" }
@@ -37,7 +38,7 @@ export const initialState: ExpState = { name: "loading" };
 
 // States that play a cinematic sequence; SKIP is handled by the director (it completes the timeline → one SEQ_DONE).
 const SEQUENCE_NEXT: Partial<Record<ExpState["name"], ExpState>> = {
-  helm: { name: "sailReveal" },
+  enteringHelm: { name: "intro" },
   sailReveal: { name: "techExplore" },
   departing: { name: "voyage" },
   docking: { name: "port" },
@@ -53,6 +54,8 @@ const STATION_STATE: Record<Station, ExpState> = {
 
 const NAVIGABLE = new Set<ExpState["name"]>([
   "arrival",
+  "intro",
+  "sailReveal",
   "techExplore",
   "voyage",
   "port",
@@ -88,7 +91,7 @@ export function transition(state: ExpState, event: ExpEvent): ExpState {
     case "error":
       return event.type === "RETRY" ? { name: "loading" } : state;
     case "arrival":
-      return event.type === "BEGIN_VOYAGE" ? { name: "helm" } : state;
+      return event.type === "BEGIN_VOYAGE" ? { name: "enteringHelm" } : state;
     case "techExplore":
       if (event.type === "SELECT") return { name: "techExplore", selected: event.id };
       if (event.type === "CLOSE") return { name: "techExplore" };

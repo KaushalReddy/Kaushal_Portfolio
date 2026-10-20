@@ -8,7 +8,7 @@ import type { Group } from "three";
 import { audio } from "@/audio/audio";
 import { Director } from "@/experience/director";
 import { PROFILES } from "@/experience/quality";
-import { HELM_CAMERA } from "@/experience/sequences/helmToMast";
+import { ARRIVAL_CAMERA } from "@/experience/sequences/enteringHelm";
 import { useExp } from "@/experience/store";
 import { watchTabVisibility } from "@/experience/visibility";
 import { hasWebGL2 } from "@/lib/webgl";
@@ -54,7 +54,7 @@ export default function Experience() {
               dpr={PROFILES[quality].dpr}
               frameloop={paused ? "never" : "always"}
               shadows={PROFILES[quality].shadows}
-              camera={{ near: 0.5, far: 5000, position: HELM_CAMERA.position.toArray() }}
+              camera={{ near: 0.5, far: 5000, position: ARRIVAL_CAMERA.position.toArray() }}
             >
               <PerformanceMonitor onDecline={() => useExp.getState().setQuality("adaptive")} />
               <Suspense fallback={null}>
