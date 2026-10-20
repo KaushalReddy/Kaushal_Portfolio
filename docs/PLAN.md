@@ -7,7 +7,7 @@ Approved plan (original + revision), condensed. This is the source of truth betw
 | Phase | State |
 |---|---|
 | 0: Greybox prototype | ✅ Done (`main`, efefe4a). Vercel deploy and reference-site review still open. |
-| 0.5: Hardening (Vitest, GSAP run lifecycle, typed content) | ✅ Committed on branch `phase-0.5` (edf65ac), awaiting owner review. KTX2 proof blocked: `toktx` not installed. |
+| 0.5: Hardening (Vitest, GSAP run lifecycle, typed content) | ✅ Done (merged to `main`). KTX2 proof deferred to Phase 1. |
 | 1: Ship and ocean foundation | Not started |
 | 2–7 | Not started |
 

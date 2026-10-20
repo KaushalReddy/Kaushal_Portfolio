@@ -1,7 +1,16 @@
 import type { Project } from "./types";
 
 // Order is voyage order. implemented/planned/live/media stay empty until verified against each repo.
-const unverified = { summary: null, stack: [], implemented: [], planned: [], live: null, media: [] };
+const unverified = {
+  summary: null,
+  problem: null,
+  solution: null,
+  stack: [],
+  implemented: [],
+  planned: [],
+  live: null,
+  media: [],
+};
 
 export const projects = [
   {
@@ -46,6 +55,8 @@ export const projects = [
     port: "log-only",
     ...unverified,
   },
-] as const satisfies readonly Project[];
+] as const satisfies readonly (Project & { id: ProjectId })[];
 
-export type ProjectId = (typeof projects)[number]["id"];
+// Spelled out (not inferred from `projects`) to break the Tech.projects <-> Project.stack type cycle.
+export type ProjectId =
+  "apex-f1" | "reconnect" | "terra-pulse" | "mind-chain" | "healio" | "grant-agent-system";

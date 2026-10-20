@@ -25,17 +25,22 @@ export type Tech = {
   /** constellation = a star in the 3D sky; panel = listed in the group's text panel only. */
   display: "constellation" | "panel";
   usage: string | null;
+  contexts: ("coursework" | "project" | "hackathon")[];
+  projects: ProjectId[];
 };
 
 export type JourneyEntry = {
   id: string;
-  kind: "hackathon" | "achievement";
+  kind: "education" | "hackathon" | "achievement" | "growth";
   name: string;
-  role: string | null;
+  role: "participant" | "team-lead" | null;
   date: string | null;
   location: string | null;
   summary: string | null;
-  outcome: { type: "ranking"; detail: string | null } | null;
+  outcome:
+    | { type: "ranking"; detail: string | null }
+    | { type: "grade"; value: number; scale: number; semester: string | null }
+    | null;
   projects: ProjectId[];
 };
 
@@ -44,13 +49,15 @@ export type Project = {
   name: string;
   repo: string;
   /** Dock in the voyage, or "log-only" for the captain's-log list. */
-  port: string;
+  port: "grand-prix-pier" | "twin-quays" | "dock" | "log-only";
   summary: string | null;
+  problem: string | null;
+  solution: string | null;
   stack: TechId[];
   implemented: string[];
   planned: string[];
   live: string | null;
-  media: string[];
+  media: { src: string; alt: string; kind: "image" | "video"; poster?: string }[];
 };
 
 export type Contact = {
