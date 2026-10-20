@@ -7,8 +7,10 @@ type ExpStore = {
   dispatch: (event: ExpEvent) => void;
   // Flags outside the machine (docs/PLAN.md).
   muted: boolean;
+  paused: boolean;
   quality: Quality;
   setMuted: (muted: boolean) => void;
+  setPaused: (paused: boolean) => void;
   setQuality: (quality: Quality) => void;
 };
 
@@ -20,7 +22,9 @@ export const useExp = create<ExpStore>()((set, get) => ({
     if (next !== get().state) set({ state: next });
   },
   muted: false,
+  paused: false,
   quality: "high",
   setMuted: (muted) => set({ muted }),
+  setPaused: (paused) => set({ paused }),
   setQuality: (quality) => set({ quality }),
 }));

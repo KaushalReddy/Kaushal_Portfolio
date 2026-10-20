@@ -35,6 +35,13 @@ export const audio = {
   stopAll() {
     howls.forEach((h) => h.stop());
   },
+  // Howler.ctx exists once the first Howl is created; before that there is nothing to suspend.
+  suspend() {
+    void Howler.ctx?.suspend();
+  },
+  resume() {
+    void Howler.ctx?.resume();
+  },
   setMuted(muted: boolean) {
     Howler.mute(muted);
   },

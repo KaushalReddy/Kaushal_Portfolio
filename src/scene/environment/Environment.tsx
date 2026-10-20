@@ -1,12 +1,17 @@
 "use client";
 
 import { useMemo } from "react";
-import { Cloud, Clouds, Environment as Hdri, Sky } from "@react-three/drei";
+import { Cloud, Clouds, Environment as Hdri } from "@react-three/drei";
 import { MeshLambertMaterial, Vector3 } from "three";
+import { PROFILES } from "@/experience/quality";
+import { useExp } from "@/experience/store";
+import { SkyDome } from "./SkyDome";
 
 /** Direction towards the sun; the sky, the directional light and the ocean's sun glint all follow it. */
-export const SUN = new Vector3(0.62, 0.42, -0.66).normalize();
-export const HORIZON = "#cfe4f2"; // fog colour, matched to the sky near the horizon
+// Midday, behind the arrival camera's right shoulder so the hull and sails face it. Phase 6 animates this towards sunset.
+export const SUN = new Vector3(0.42, 0.56, -0.72).normalize();
+export const ZENITH = "#1b58b5";
+export const HORIZON = "#93c6ee"; // also the fog colour, so the sea fades into the sky
 
 // [seed, position, bounds, volume]: placed either side of the hero text, inside the fog range.
 const CLOUDS: [number, [number, number, number], [number, number, number], number][] = [
@@ -21,8 +26,10 @@ function puffTexture() {
   c.width = c.height = 128;
   const g = c.getContext("2d")!;
   const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  // Mostly opaque with a short falloff: crisp cumulus edges rather than haze.
   r.addColorStop(0, "rgba(255,255,255,1)");
-  r.addColorStop(0.5, "rgba(255,255,255,0.55)");
+  r.addColorStop(0.6, "rgba(255,255,255,0.95)");
+  r.addColorStop(0.85, "rgba(255,255,255,0.35)");
   r.addColorStop(1, "rgba(255,255,255,0)");
   g.fillStyle = r;
   g.fillRect(0, 0, 128, 128);
@@ -31,19 +38,25 @@ function puffTexture() {
 
 export function Environment() {
   const puff = useMemo(() => puffTexture(), []);
+  const shadows = useExp((s) => PROFILES[s.quality].shadows);
   return (
     <>
-      <Sky
-        sunPosition={SUN.clone().multiplyScalar(1000)}
-        turbidity={2.2}
-        rayleigh={0.9}
-        mieCoefficient={0.004}
-        mieDirectionalG={0.85}
-      />
-      {/* HDRI only lights and reflects; the Sky shader draws the background. */}
-      <Hdri files="/hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr" environmentIntensity={1} />
-      <directionalLight position={SUN.clone().multiplyScalar(100)} intensity={2.4} color="#fff3e0" />
-      <fog attach="fog" args={[HORIZON, 150, 1100]} />
+      <SkyDome sun={SUN} zenith={ZENITH} horizon={HORIZON} />
+      {/* HDRI only lights and reflects; SkyDome draws the background. */}
+      <Hdri files="/hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr" environmentIntensity={0.8} />
+      <directionalLight
+        position={SUN.clone().multiplyScalar(100)}
+        intensity={3.6}
+        color="#fff0d4"
+        castShadow={shadows}
+        shadow-mapSize={[2048, 2048]}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.04}
+      >
+        {/* Ortho shadow frustum fitted around the 40 m ship and its 30 m masts. */}
+        <orthographicCamera attach="shadow-camera" args={[-26, 26, 26, -26, 40, 170]} />
+      </directionalLight>
+      <fog attach="fog" args={[HORIZON, 400, 2400]} />
       <Clouds texture={puff} material={MeshLambertMaterial} limit={160}>
         {CLOUDS.map(([seed, position, bounds, volume]) => (
           <Cloud

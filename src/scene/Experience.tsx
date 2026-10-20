@@ -10,6 +10,7 @@ import { Director } from "@/experience/director";
 import { PROFILES, detectQuality } from "@/experience/quality";
 import { HELM_CAMERA } from "@/experience/sequences/helmToMast";
 import { useExp } from "@/experience/store";
+import { watchTabVisibility } from "@/experience/visibility";
 import { hasWebGL2 } from "@/lib/webgl";
 import { Controls } from "@/ui/Controls";
 import { ErrorScreen } from "@/ui/ErrorScreen";
@@ -25,6 +26,7 @@ export default function Experience() {
   const wheel = useRef<Group>(null);
   const name = useExp((s) => s.state.name);
   const quality = useExp((s) => s.quality);
+  const paused = useExp((s) => s.paused);
 
   useEffect(() => {
     if (!hasWebGL2()) return useExp.getState().dispatch({ type: "NO_WEBGL" });
@@ -32,6 +34,7 @@ export default function Experience() {
     audio.load();
     // ?test=fast runs every timeline 50× faster for end-to-end tests.
     if (new URLSearchParams(location.search).get("test") === "fast") gsap.globalTimeline.timeScale(50);
+    return watchTabVisibility();
   }, []);
 
   // A failed load stays cached by the loader; drop it so Retry fetches again.
@@ -50,6 +53,8 @@ export default function Experience() {
           <CanvasBoundary>
             <Canvas
               dpr={PROFILES[quality].dpr}
+              frameloop={paused ? "never" : "always"}
+              shadows={PROFILES[quality].shadows}
               camera={{ near: 0.5, far: 5000, position: HELM_CAMERA.position.toArray() }}
             >
               <PerformanceMonitor onDecline={() => useExp.getState().setQuality("adaptive")} />

@@ -5,6 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import { Color, MeshStandardMaterial, PlaneGeometry, Vector2, Vector4, type BufferAttribute } from "three";
 import { PROFILES } from "@/experience/quality";
 import { useExp } from "@/experience/store";
+import { SUN } from "../environment/Environment";
 import { MAX_WAVES, WAVES } from "./waves";
 
 /** Half-length (z) and half-beam (x) of an ellipse that fits inside the hull at the waterline, in metres. */
@@ -29,6 +30,7 @@ const gerstner = /* glsl */ `
   uniform vec4 uWaves[${MAX_WAVES}];  // dirX, dirZ, k, amp
   uniform vec2 uWaves2[${MAX_WAVES}]; // omega, q
   varying vec3 vWorld;
+  varying float vJacobian;
 
   void gerstner(vec2 p0, out vec3 p, out vec3 n) {
     p = vec3(p0.x, 0.0, p0.y);
@@ -46,6 +48,8 @@ const gerstner = /* glsl */ `
       dz += vec3(-qak * d.x * d.y * s, ak * d.y * c, -qak * d.y * d.y * s);
     }
     n = normalize(cross(dz, dx));
+    // < 1 where horizontal displacement squeezes the surface together: the sharp crests that break into foam.
+    vJacobian = dx.x * dz.z - dx.z * dz.x;
   }
 `;
 
@@ -54,7 +58,19 @@ const color = /* glsl */ `
   uniform vec3 uDeep;
   uniform vec3 uShallow;
   uniform vec2 uHull;
+  uniform vec3 uSunDir;
   varying vec3 vWorld;
+  varying float vJacobian;
+
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+  }
+  float foamNoise(vec2 p) {
+    return vnoise(p * 0.45 + uTime * 0.04) * 0.55 + vnoise(p * 1.7 - uTime * 0.07) * 0.3 + vnoise(p * 5.3) * 0.15;
+  }
 
   // Sub-metre ripples, normal only: too fine for the vertex grid, faded out with distance to avoid shimmer.
   vec3 ripples(vec2 p) {
@@ -64,7 +80,7 @@ const color = /* glsl */ `
     for (int i = 0; i < 4; i++) {
       float k = 6.2832 / L[i];
       float th = k * dot(D[i], p) + float(i) * 1.7 - sqrt(9.81 * k) * uTime;
-      dn.xz -= 0.035 * D[i] * cos(th);
+      dn.xz -= 0.022 * D[i] * cos(th);
     }
     return dn;
   }
@@ -76,12 +92,13 @@ function oceanMaterial() {
     uWaveCount: { value: MAX_WAVES },
     uWaves: { value: WAVES.map((w) => new Vector4(w.dirX, w.dirZ, w.k, w.amp)) },
     uWaves2: { value: WAVES.map((w) => new Vector2(w.omega, w.q)) },
-    uDeep: { value: new Color("#042a52") }, // sapphire, seen at grazing angles
-    uShallow: { value: new Color("#178f99") }, // turquoise, looking down into the water and through crests
+    uDeep: { value: new Color("#021d40") }, // sapphire body of the water; troughs go darker still
+    uShallow: { value: new Color("#1a9aa0") }, // turquoise, only where crests are thin and backlit by the sun
     uHull: { value: new Vector2(HULL_FOOTPRINT[0], HULL_FOOTPRINT[1]) },
+    uSunDir: { value: SUN.clone() },
   };
   // Standard PBR keeps sun specular, HDRI reflection (with Fresnel), fog and tone mapping; only shape and tint are custom.
-  const mat = new MeshStandardMaterial({ roughness: 0.1, metalness: 0 });
+  const mat = new MeshStandardMaterial({ roughness: 0.2, metalness: 0 });
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -97,12 +114,26 @@ function oceanMaterial() {
         "#include <normal_fragment_maps>",
         /* glsl */ `#include <normal_fragment_maps>
         // The ship never moves horizontally, so a fixed ellipse inside its waterline keeps water out of the hold.
-        if (dot(vWorld.xz / uHull.yx, vWorld.xz / uHull.yx) < 1.0) discard;
+        float hull = dot(vWorld.xz / uHull.yx, vWorld.xz / uHull.yx);
+        if (hull < 1.0) discard;
         float near = 1.0 - smoothstep(25.0, 180.0, length(vViewPosition));
         normal = normalize(normal + mat3(viewMatrix) * ripples(vWorld.xz) * near);
-        float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
-        float crest = smoothstep(0.0, 0.9, vWorld.y);
-        diffuseColor.rgb = mix(uDeep, uShallow, clamp(pow(facing, 4.0) * 0.35 + crest * 0.45, 0.0, 1.0));`,
+
+        // Body: sapphire, darker in troughs. Turquoise only on high crests the sun shines through towards the camera.
+        vec3 viewDir = normalize(cameraPosition - vWorld);
+        float trough = smoothstep(0.4, -0.7, vWorld.y);
+        float backlit = pow(max(dot(-viewDir.xz, uSunDir.xz) * 0.5 + 0.5, 0.0), 3.0);
+        float thinCrest = smoothstep(0.35, 1.0, vWorld.y) * backlit;
+        diffuseColor.rgb = mix(uDeep * mix(1.0, 0.55, trough), uShallow, thinCrest * 0.7);
+
+        // Foam: whitecaps where crests are squeezed, and white water lapping the hull, both broken up by noise.
+        float n = foamNoise(vWorld.xz);
+        float streak = vnoise(vWorld.xz * vec2(2.6, 0.9) + uTime * 0.1);
+        float whitecap = smoothstep(0.79, 0.66, vJacobian) * smoothstep(0.45, 0.75, n * 0.6 + streak * 0.4);
+        float hullBand = smoothstep(2.1, 1.0, hull) * smoothstep(0.25, 0.6, n + 0.25 * sin(uTime * 1.3 + vWorld.z));
+        float foam = clamp(max(whitecap, hullBand), 0.0, 1.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.95, 0.97), foam);
+        roughnessFactor = mix(roughnessFactor, 0.9, foam);`,
       );
   };
   return { mat, uniforms };

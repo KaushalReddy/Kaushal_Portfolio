@@ -2,7 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "tests/e2e",
-  // The 12 MB ship plus KTX2 transcoding on software WebGL takes several seconds to reach arrival.
+  // The 10 MB ship plus KTX2 transcoding on software WebGL takes several seconds to reach arrival.
   expect: { timeout: 30_000 },
   use: { baseURL: "http://localhost:3100" },
   webServer: {

@@ -8,7 +8,7 @@ Approved plan (original + revision), condensed. This is the source of truth betw
 |---|---|
 | 0: Greybox prototype | ✅ Done (`main`, efefe4a). Vercel deploy and reference-site review still open. |
 | 0.5: Hardening (Vitest, GSAP run lifecycle, typed content) | ✅ Done (merged to `main`). KTX2 proof deferred to Phase 1. |
-| 1: Ship and ocean foundation | Committed on branch `phase-1`, awaiting owner review of the arrival look. Ship GLB 12.2 MB (over the ~8 MB budget; decision pending). |
+| 1: Ship and ocean foundation | On branch `phase-1`. First review: not approved, look pass requested; look pass committed, awaiting owner review. Ship GLB 10.2 MB. |
 | 2–7 | Not started |
 
 ## Working rules
@@ -62,14 +62,14 @@ assets-src/       raw Blender/audio sources (never deployed)
 
 States: `loading → arrival → helm → sailReveal → techExplore{selected?} → departing → voyage{milestone?} → docking → port{projectId?} → contactApproach → contact`, plus `travelling{target}` (nav jumps), `error`, `fallback`. Flags outside the machine: paused, muted, quality, reducedMotion.
 
-### Sequence lifecycle (implemented in 0.5; keep it)
+### Sequence lifecycle (run lifecycle implemented in 0.5, hidden-tab pause in Phase 1; keep it)
 
 - Each run has a `runId`. `SEQ_DONE {seq, runId}`: director drops stale runs; reducer accepts only when `seq` matches the current state.
 - **Skip:** `tl.progress(1, true)` (no stray sound cues), replay onUpdate so end values land, dispatch completion once.
 - **Cancel** (RESTART/NAVIGATE/unmount): kill the timeline (no onComplete), stop pending one-shots.
 - **End pose for direct jumps:** build the timeline paused → `progress(1, true)` → kill.
 - Sound cues inside timelines go through a run-checked `play`.
-- Tab hidden: pause the GSAP global timeline, suspend Howler, set R3F `frameloop` to `'never'`.
+- Tab hidden: pause the GSAP global timeline, suspend Howler, set R3F `frameloop` to `'never'`; restore all three on return. (Implemented in Phase 1, `experience/visibility.ts`; it was not part of 0.5.)
 
 ## Phases
 
@@ -82,7 +82,7 @@ Each phase ends with a gate: acceptance met, `npm run check` + `npm run e2e` gre
 | **3: Tech constellation** | Instanced icon planes with cyan Fresnel, dissolve-in, layout per group, hover/tap + mirrored DOM list, TechPanel, Set Sail | Only `showcase: "constellation"` techs with a usage text render; keyboard reachable |
 | **4: Sailing and soundscape** | Route spline + stations, setSail acceleration, wake + foam, icons recede, layered audio, `travel` between any stations, optional bloom (measured) | Nav works from every state; hidden tab pauses everything |
 | **5: Learning journey** | Markers from `journey.ts` by kind, panels, next/prev | Adding a data entry adds a marker with no code change |
-| **6: Ports and contact** | Grand Prix Pier (APEX F1, recorded preview video, not a live iframe), Twin Quays (ReConnect), optional third dock, Captain's Log board for the rest; docking; contact horizon + copy-email; Restart. Record APEX F1 preview footage. | No invented facts; contact one click from anywhere |
+| **6: Ports and contact** | Grand Prix Pier (APEX F1, recorded preview video, not a live iframe), Twin Quays (ReConnect), optional third dock, Captain's Log board for the rest; docking; contact horizon + copy-email; Restart. Record APEX F1 preview footage. **Contact horizon is a golden-hour sunset** (warm sky, cream sails lit gold): the voyage runs midday (arrival) → sunset (contact), so `SUN`, sky colours and fog become time-of-day parameters tweened along the route. | No invented facts; contact one click from anywhere |
 | **7: Release** | Device profiling, asset budget, WebGL context-loss recovery, SEO/OG, a11y audit, cross-browser (Chromium, WebKit, Firefox, real iOS), Lighthouse, Vercel production | Targets met or gaps documented; owner sign-off |
 
 Parallel tracks: **A** art (ship rigging, harbor/landmarks, icon atlas), **B** audio (sourcing, licensing, mastering), **C** content (owner writes descriptions). Phases 5 and 6a can run in parallel after Phase 4.

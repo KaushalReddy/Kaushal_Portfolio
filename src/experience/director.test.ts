@@ -48,6 +48,7 @@ test("skip lands the camera, fires no unreached cues and dispatches once", () =>
   expect(seqDone()).toHaveLength(1);
   expect(audio.play).not.toHaveBeenCalled();
   expect(rig.target.y).toBeCloseTo(MAST_CAMERA.target.y); // the replayed onUpdate ran
+  expect(rig.framing).toBe(0); // arrival lens shift fully released
 });
 
 test("skip after a cue fired does not replay it", () => {
