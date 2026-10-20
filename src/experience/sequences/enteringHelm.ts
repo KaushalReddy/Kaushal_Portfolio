@@ -1,5 +1,5 @@
 import gsap from "gsap";
-import { CatmullRomCurve3, MathUtils, Vector3, type Object3D } from "three";
+import { CubicBezierCurve3, MathUtils, Vector3, type Object3D } from "three";
 import type { Cue } from "@/audio/audio";
 import { rig } from "@/scene/CameraRig";
 
@@ -18,15 +18,19 @@ export const HELM_CAMERA = {
 /** Phase 2's scroll reveal ends here (helm → mast); nothing glides to it yet. */
 export const MAST_CAMERA = { position: new Vector3(9, 11, -11), target: new Vector3(0, 16, -2.5) };
 
-// Arcs in from the stern quarter outside the poop-deck castle (|x| < 4.1 up to y 7.6 aft of z -13), crosses the rail
-// onto the quarterdeck ahead of the mizzen mast (centreline, z ≈ -11.3), and settles behind the wheel.
-const approach = new CatmullRomCurve3([
+/**
+ * One sweeping arc (a single cubic Bézier, sampled by arc length so equal time covers equal distance): in from the stern
+ * quarter wide of the poop-deck castle, in over the starboard rail ahead of the mizzen mast, settling behind the wheel.
+ * Control points from a grid search: the gentlest single curve that clears every obstacle (the mizzen and its sail rule
+ * out approaching from behind or above).
+ * enteringHelm.test.ts checks it never enters the castle, the mast or the deck.
+ */
+export const approach = new CubicBezierCurve3(
   ARRIVAL_CAMERA.position,
-  new Vector3(12, 10.5, -30),
-  new Vector3(5.5, 8.4, -14),
-  new Vector3(2.6, 6.4, -11.2),
+  new Vector3(19, 13, -20),
+  new Vector3(9, 9, -11),
   HELM_CAMERA.position,
-]);
+);
 
 export function resetToArrival(wheel: Object3D) {
   rig.position.copy(ARRIVAL_CAMERA.position);
@@ -45,18 +49,18 @@ export function enteringHelm(wheel: Object3D, play: (cue: Cue) => void) {
       shot,
       {
         p: 1,
-        duration: 3.6,
-        ease: "power2.inOut",
+        duration: 4,
+        ease: "sine.inOut",
+        // Position, aim, FOV and the hand-over to the ship all follow the same eased progress: one motion, no stages.
         onUpdate: () => {
-          approach.getPoint(shot.p, rig.position);
+          approach.getPointAt(shot.p, rig.position);
           rig.target.lerpVectors(ARRIVAL_CAMERA.target, HELM_CAMERA.target, shot.p);
           rig.fov = MathUtils.lerp(ARRIVAL_CAMERA.fov, HELM_CAMERA.fov, shot.p);
-          // Hand over from world-fixed to ship-carried as the camera comes aboard (last half of the glide).
-          rig.anchor = MathUtils.smoothstep(shot.p, 0.45, 0.9);
+          rig.anchor = shot.p; // world-fixed at the start, carried by the ship on arrival
         },
       },
       0,
     )
-    .call(() => play("wheelCreak"), [], 2.9)
-    .to(wheel.rotation, { z: -0.5, duration: 0.9, ease: "back.out(1.6)" }, 2.9);
+    .call(() => play("wheelCreak"), [], 3.4)
+    .to(wheel.rotation, { z: -0.5, duration: 0.9, ease: "back.out(1.6)" }, 3.4);
 }
