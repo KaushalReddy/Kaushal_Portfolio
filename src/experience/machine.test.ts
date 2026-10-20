@@ -1,54 +1,64 @@
-import { test } from "node:test";
-import assert from "node:assert/strict";
-import { initialState, transition, type ExpEvent, type ExpState } from "./machine.ts";
+import { expect, test } from "vitest";
+import { initialState, transition, type ExpEvent, type ExpState } from "./machine";
 
+const done = (seq: ExpState["name"]): ExpEvent => ({ type: "SEQ_DONE", seq, runId: 1 });
 const run = (events: ExpEvent[], from: ExpState = initialState) => events.reduce(transition, from);
 
 test("happy path from loading to contact", () => {
   const s = run([
     { type: "LOADED" },
     { type: "WHEEL" },
-    { type: "SEQ_DONE" }, // helm → sailReveal
-    { type: "SEQ_DONE" }, // → techExplore
+    done("helm"), // helm → sailReveal
+    done("sailReveal"), // → techExplore
     { type: "SET_SAIL" },
-    { type: "SEQ_DONE" }, // → voyage
+    done("departing"), // → voyage
     { type: "NEXT" },
-    { type: "SEQ_DONE" }, // docking → port
+    done("docking"), // docking → port
     { type: "NEXT" },
-    { type: "SEQ_DONE" }, // → contact
+    done("contactApproach"), // → contact
   ]);
-  assert.deepEqual(s, { name: "contact" });
+  expect(s).toEqual({ name: "contact" });
 });
 
 test("repeated wheel clicks are ignored once the helm sequence started", () => {
   const helm = run([{ type: "LOADED" }, { type: "WHEEL" }]);
-  assert.equal(transition(helm, { type: "WHEEL" }), helm);
+  expect(transition(helm, { type: "WHEEL" })).toBe(helm);
 });
 
 test("invalid events return the same object", () => {
   const arrival = run([{ type: "LOADED" }]);
-  assert.equal(transition(arrival, { type: "SET_SAIL" }), arrival);
-  assert.equal(transition(arrival, { type: "SEQ_DONE" }), arrival);
+  expect(transition(arrival, { type: "SET_SAIL" })).toBe(arrival);
+  expect(transition(arrival, done("arrival"))).toBe(arrival);
+});
+
+test("SEQ_DONE is accepted only for the current state's sequence", () => {
+  const helm = run([{ type: "LOADED" }, { type: "WHEEL" }]);
+  expect(transition(helm, done("docking"))).toBe(helm);
+  // A late helm completion after a restart must not advance arrival.
+  expect(transition(transition(helm, { type: "RESTART" }), done("helm"))).toEqual({ name: "arrival" });
 });
 
 test("navigation cannot interrupt a cinematic but replaces an in-flight travel target", () => {
   const helm = run([{ type: "LOADED" }, { type: "WHEEL" }]);
-  assert.equal(transition(helm, { type: "NAVIGATE", target: "projects" }), helm);
+  expect(transition(helm, { type: "NAVIGATE", target: "projects" })).toBe(helm);
 
   const travelling = run([{ type: "LOADED" }, { type: "NAVIGATE", target: "projects" }]);
   const retargeted = transition(travelling, { type: "NAVIGATE", target: "contact" });
-  assert.deepEqual(retargeted, { name: "travelling", target: "contact" });
-  assert.deepEqual(transition(retargeted, { type: "SEQ_DONE" }), { name: "contact" });
+  expect(retargeted).toEqual({ name: "travelling", target: "contact" });
+  expect(transition(retargeted, done("travelling"))).toEqual({ name: "contact" });
 });
 
 test("selection and close inside exploration states", () => {
-  const tech = run([{ type: "LOADED" }, { type: "NAVIGATE", target: "skills" }, { type: "SEQ_DONE" }]);
-  assert.deepEqual(transition(tech, { type: "SELECT", id: "react" }), { name: "techExplore", selected: "react" });
-  assert.deepEqual(run([{ type: "SELECT", id: "react" }, { type: "CLOSE" }], tech), { name: "techExplore" });
+  const tech = run([{ type: "LOADED" }, { type: "NAVIGATE", target: "skills" }, done("travelling")]);
+  expect(transition(tech, { type: "SELECT", id: "react" })).toEqual({
+    name: "techExplore",
+    selected: "react",
+  });
+  expect(run([{ type: "SELECT", id: "react" }, { type: "CLOSE" }], tech)).toEqual({ name: "techExplore" });
 });
 
 test("restart and error recovery", () => {
-  assert.deepEqual(run([{ type: "LOADED" }, { type: "WHEEL" }, { type: "RESTART" }]), { name: "arrival" });
-  assert.deepEqual(run([{ type: "FAILED" }, { type: "RETRY" }]), { name: "loading" });
-  assert.deepEqual(run([{ type: "NO_WEBGL" }, { type: "RESTART" }]), { name: "fallback" });
+  expect(run([{ type: "LOADED" }, { type: "WHEEL" }, { type: "RESTART" }])).toEqual({ name: "arrival" });
+  expect(run([{ type: "FAILED" }, { type: "RETRY" }])).toEqual({ name: "loading" });
+  expect(run([{ type: "NO_WEBGL" }, { type: "RESTART" }])).toEqual({ name: "fallback" });
 });

@@ -31,6 +31,10 @@ export const audio = {
     lastPlayed.set(cue, now);
     howl(cue).play();
   },
+  /** Stops every playing cue. shortcut: all cues are one-shots today; exclude looping beds once ambience lands. */
+  stopAll() {
+    howls.forEach((h) => h.stop());
+  },
   setMuted(muted: boolean) {
     Howler.mute(muted);
   },

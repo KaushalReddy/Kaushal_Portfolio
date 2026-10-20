@@ -11,7 +11,8 @@ export function Hero() {
       aria-hidden={!visible}
     >
       <h1 className="text-4xl font-semibold tracking-tight text-[#0b2a45] sm:text-6xl">{profile.name}</h1>
-      <p className="mt-3 text-lg text-[#163f63] sm:text-xl">{profile.tagline}</p>
+      <p className="mt-3 text-lg text-[#163f63] sm:text-xl">{profile.identity}</p>
+      {profile.tagline && <p className="mt-2 text-base text-[#163f63]">{profile.tagline}</p>}
     </header>
   );
 }
