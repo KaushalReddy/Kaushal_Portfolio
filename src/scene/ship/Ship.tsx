@@ -1,30 +1,29 @@
 "use client";
 
 import { useLayoutEffect, useRef, type Ref } from "react";
-import { useGLTF } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
-import { MathUtils, type Group, type Mesh, type MeshStandardMaterial } from "three";
-import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
+import { MathUtils, Matrix4, type Group, type Mesh, type MeshStandardMaterial } from "three";
 import { PROFILES } from "@/experience/quality";
 import { useExp } from "@/experience/store";
 import { DRAFT, INERTIA, targetPose } from "./buoyancy";
+import { useTexture } from "@react-three/drei";
+import { DECK_DETAIL, addDeckDetail, prepareDetailTexture } from "./deckDetail";
+import { useShipGLTF } from "./gltf";
+import { HELM_BASE, Helm } from "./Helm";
 
 // Poly Haven "Ship Pinnace" (CC0, see ASSETS.md): metres, bow towards +z, keel at y = -2.4.
 export const SHIP_URL = "/models/ship-pinnace.glb";
-/** Greybox wheel stand-in on the quarterdeck (visual only; Begin Voyage starts the glide). Phase 2 replaces it with the wheel split out of the model in Blender. */
-export const HELM_POSITION: [number, number, number] = [0, 6.4, -9.6];
-
-const ktx2 = new KTX2Loader().setTranscoderPath("/basis/");
+/** The hull's damped transform, written here every frame (buoyancy owns it); CameraRig only reads it. */
+export const shipPose = new Matrix4().makeTranslation(0, -DRAFT, 0);
 
 // The sail texture is weathered grey; a >1 cream multiplier lifts it to clean canvas without a new texture.
 const SAIL_TINT = [1.85, 1.7, 1.38] as const;
 
 export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
-  const gl = useThree((s) => s.gl);
-  const maxAnisotropy = gl.capabilities.getMaxAnisotropy();
-  // Cast: drei types expect three-stdlib's copy of the same KTX2Loader class.
-  const { scene } = useGLTF(SHIP_URL, false, true, (loader) =>
-    loader.setKTX2Loader(ktx2.detectSupport(gl) as never),
+  const maxAnisotropy = useThree((s) => s.gl.capabilities.getMaxAnisotropy());
+  const { scene } = useShipGLTF(SHIP_URL);
+  const detail = useTexture(DECK_DETAIL, (t) =>
+    (Array.isArray(t) ? t : [t]).forEach((x) => prepareDetailTexture(x, maxAnisotropy)),
   );
   const hull = useRef<Group>(null);
 
@@ -37,6 +36,8 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
       // KTX2 textures carry mipmaps; add the GPU's maximum anisotropy so decks and hull stay sharp at grazing angles.
       for (const tex of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap])
         if (tex) tex.anisotropy = maxAnisotropy;
+      if (mat.name === "ship_pinnace_deck")
+        addDeckDetail(mat, detail.normal, detail.roughness, [HELM_BASE[0], HELM_BASE[2]]);
       if (mat.name !== "ship_pinnace_sails") return;
       // The source leaves metallicFactor at its default of 1, so the texture made the canvas part-metal and dark.
       mat.metalness = 0;
@@ -44,7 +45,7 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
       mat.roughness = 0.85;
       mat.color.setRGB(...SAIL_TINT);
     });
-  }, [scene, maxAnisotropy]);
+  }, [scene, maxAnisotropy, detail]);
 
   // Rides the same Gerstner surface the ocean shader draws (same clock, same wave count).
   useFrame(({ clock }, dt) => {
@@ -55,24 +56,15 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
     g.position.y = MathUtils.damp(g.position.y, pose.y, INERTIA, step);
     g.rotation.x = MathUtils.damp(g.rotation.x, pose.pitch, INERTIA, step);
     g.rotation.z = MathUtils.damp(g.rotation.z, pose.roll, INERTIA, step);
+    g.updateMatrix();
+    shipPose.copy(g.matrix);
   });
 
   return (
     <group ref={hull} position-y={-DRAFT}>
       <primitive object={scene} />
 
-      <group ref={wheelRef} name="Wheel" position={HELM_POSITION} scale={1.4}>
-        <mesh>
-          <torusGeometry args={[0.55, 0.05, 12, 32]} />
-          <meshStandardMaterial color="#5a3420" />
-        </mesh>
-        {Array.from({ length: 8 }, (_, i) => (
-          <mesh key={i} rotation={[0, 0, (i * Math.PI) / 4]}>
-            <cylinderGeometry args={[0.025, 0.025, 1.45]} />
-            <meshStandardMaterial color={i % 2 ? "#5a3420" : "#b08d57"} />
-          </mesh>
-        ))}
-      </group>
+      <Helm wheelRef={wheelRef} />
     </group>
   );
 }

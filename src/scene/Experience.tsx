@@ -20,6 +20,7 @@ import { CameraRig } from "./CameraRig";
 import { CanvasBoundary } from "./CanvasBoundary";
 import { Environment } from "./environment/Environment";
 import { Ocean } from "./ocean/Ocean";
+import { COMPASS_URL, HELM_URL } from "./ship/Helm";
 import { SHIP_URL, Ship } from "./ship/Ship";
 
 export default function Experience() {
@@ -38,7 +39,7 @@ export default function Experience() {
 
   // A failed load stays cached by the loader; drop it so Retry fetches again.
   useEffect(() => {
-    if (name === "error") useGLTF.clear(SHIP_URL);
+    if (name === "error") for (const url of [SHIP_URL, HELM_URL, COMPASS_URL]) useGLTF.clear(url);
   }, [name]);
 
   if (name === "fallback") return <Fallback />;

@@ -48,3 +48,6 @@ next-env.d.ts
 /assets-src/*.zip
 /assets-src/ship-pinnace/
 /assets-src/sky/
+/assets-src/ship_steering_wheel*
+/assets-src/seadogs_compass/
+/assets-src/weathered_planks/

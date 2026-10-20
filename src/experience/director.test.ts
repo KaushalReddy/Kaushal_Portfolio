@@ -49,6 +49,8 @@ test("skip lands the camera, fires no unreached cues and dispatches once", () =>
   expect(audio.play).not.toHaveBeenCalled();
   expect(rig.target.y).toBeCloseTo(HELM_CAMERA.target.y); // the replayed onUpdate ran
   expect(rig.position.distanceTo(HELM_CAMERA.position)).toBeLessThan(1e-6);
+  expect(rig.fov).toBeCloseTo(HELM_CAMERA.fov);
+  expect(rig.anchor).toBe(1); // on deck: carried by the ship
 });
 
 test("skip after a cue fired does not replay it", () => {

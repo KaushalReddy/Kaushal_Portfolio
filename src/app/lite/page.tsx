@@ -174,6 +174,35 @@ export default function Lite() {
           )}
         </ul>
       </section>
+
+      <footer className="mt-16 border-t border-[#0b2a45]/15 pt-6 text-sm">
+        <h2 className="font-semibold">Credits</h2>
+        <p className="mt-2">
+          This work is based on{" "}
+          <a
+            className={link}
+            href="https://sketchfab.com/3d-models/ship-steering-wheel-helm-f83afceed8d1483fbe86efcef9265488"
+          >
+            &ldquo;Ship steering wheel. Helm&rdquo;
+          </a>{" "}
+          by{" "}
+          <a className={link} href="https://sketchfab.com/aryan_yadav">
+            aryan_yadav
+          </a>
+          , licensed under{" "}
+          <a className={link} href="http://creativecommons.org/licenses/by/4.0/">
+            CC BY 4.0
+          </a>{" "}
+          (modified: materials consolidated, rescaled, re-encoded).
+        </p>
+        <p className="mt-2">
+          Ship, sky, compass and deck textures from{" "}
+          <a className={link} href="https://polyhaven.com">
+            Poly Haven
+          </a>{" "}
+          (CC0).
+        </p>
+      </footer>
     </main>
   );
 }

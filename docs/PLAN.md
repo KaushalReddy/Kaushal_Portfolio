@@ -8,7 +8,7 @@ Approved plan (original + revision + revised opening, 2026-10-20), condensed. Th
 |---|---|
 | 0: Greybox prototype | ✅ Done (`main`, efefe4a). Vercel deploy and reference-site review still open. |
 | 0.5: Hardening (Vitest, GSAP run lifecycle, typed content) | ✅ Done (merged to `main`). KTX2 proof deferred to Phase 1. |
-| 1: Ship and ocean foundation | On branch `phase-1`. Revised opening + photographed sky committed, awaiting owner review. Ship GLB 9.9 MB; initial download 12.2 MB (high) / 11.8 MB (adaptive), measured. |
+| 1: Ship and ocean foundation | On branch `phase-1`. Glide to the helm, pixelation-free ocean, first-person helm (real helm model, compass stands, deck detail) committed, awaiting owner review. |
 | 2–7 | Not started |
 
 ## Working rules
