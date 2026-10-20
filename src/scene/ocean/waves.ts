@@ -1,44 +1,98 @@
-// Gerstner wave set shared by the ocean shader (uniforms) and CPU buoyancy, so the ship rides exactly the rendered surface.
-// Units are metres and seconds; the ship model is ~40 m long.
+// One shared wave definition for the ocean shader (uniforms) and CPU buoyancy, so the ship rides the rendered surface.
+// A JONSWAP spectrum sampled into Gerstner waves, sorted longest first: the first `displaced` waves move vertices (and
+// buoyancy); every wave contributes to the per-pixel normals. Metres and seconds; the ship is ~40 m long.
 
-export type Wave = { dirX: number; dirZ: number; k: number; amp: number; omega: number; q: number };
+export type Wave = {
+  dirX: number;
+  dirZ: number;
+  k: number;
+  amp: number;
+  omega: number;
+  q: number;
+  phase: number;
+};
 
 const G = 9.81;
+/** Wind/swell heading (degrees in the xz plane, atan2(z, x)); the sea runs at an angle across the stern. */
+export const WIND_DEG = 20;
+const FETCH_GAMMA = 3.3; // JONSWAP peak enhancement
+const PEAK_WAVELENGTH = 35; // a young (not fully developed) sea for this wind
+const PEAK_OMEGA = Math.sqrt((G * 2 * Math.PI) / PEAK_WAVELENGTH);
+const MIN_WAVELENGTH = 0.5;
+const MAX_WAVELENGTH = 80;
+/** Total Gerstner pinch of the displaced set, Σ q·k·A: crests sharpen but never loop. */
+const DISPLACED_STEEPNESS = 0.55;
+/** Scales the spectrum to the target sea state. */
+const AMPLITUDE_SCALE = 0.85; // significant wave height ≈ 0.95 m
 
-function wave(angleDeg: number, wavelength: number, amp: number, steepness: number): Wave {
-  const a = (angleDeg * Math.PI) / 180;
-  const k = (2 * Math.PI) / wavelength;
-  // q·k·A = steepness/6 per wave, so the sum over all waves stays < 1 and crests never loop.
-  return {
-    dirX: Math.cos(a),
-    dirZ: Math.sin(a),
-    k,
-    amp,
-    omega: Math.sqrt(G * k),
-    q: steepness / (k * amp * 6),
+export const WAVE_COUNT = 48;
+export const DISPLACED_COUNT = 16;
+
+// Deterministic so the sea (and the clipping test) is the same on every load.
+function mulberry32(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
 
-/** Longest swell first: the adaptive profile renders only the first N. */
-export const WAVES: readonly Wave[] = [
-  wave(20, 64, 0.55, 0.5),
-  wave(-15, 37, 0.32, 0.5),
-  wave(55, 23, 0.18, 0.45),
-  wave(-40, 14, 0.1, 0.4),
-  wave(5, 8.5, 0.06, 0.35),
-  wave(75, 5.3, 0.035, 0.3),
-];
+/** JONSWAP spectral density S(ω), m²·s. */
+function jonswap(omega: number) {
+  const alpha = 0.0081;
+  const sigma = omega <= PEAK_OMEGA ? 0.07 : 0.09;
+  const r = Math.exp(-((omega - PEAK_OMEGA) ** 2) / (2 * sigma ** 2 * PEAK_OMEGA ** 2));
+  return ((alpha * G * G) / omega ** 5) * Math.exp(-1.25 * (PEAK_OMEGA / omega) ** 4) * FETCH_GAMMA ** r;
+}
 
-export const MAX_WAVES = WAVES.length;
+function buildWaves(): Wave[] {
+  const rand = mulberry32(1847);
+  const gauss = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
+  const omegaMin = Math.sqrt((G * 2 * Math.PI) / MAX_WAVELENGTH);
+  const omegaMax = Math.sqrt((G * 2 * Math.PI) / MIN_WAVELENGTH);
+  const waves: Wave[] = [];
+  for (let i = 0; i < WAVE_COUNT; i++) {
+    // Log-spaced frequencies with jitter, so no two waves share a wavelength (no regular interference pattern).
+    const f = (i + 0.2 + 0.6 * rand()) / WAVE_COUNT;
+    const omega = omegaMin * (omegaMax / omegaMin) ** f;
+    const dOmega = (omega * Math.log(omegaMax / omegaMin)) / WAVE_COUNT;
+    const k = (omega * omega) / G;
+    // Short chop (< 6 m) boosted: the bare JONSWAP tail under-represents wind-driven slopes (Cox–Munk rms ≈ 0.19).
+    const chop =
+      1 + 0.9 * Math.min(1, Math.max(0, Math.log(6 / ((2 * Math.PI * G) / (omega * omega))) / Math.log(12)));
+    const amp = AMPLITUDE_SCALE * chop * Math.sqrt(2 * jonswap(omega) * dOmega);
+    // Directional spread widens with frequency: long swell follows the wind, short chop scatters.
+    const spread = ((18 + 40 * f) * Math.PI) / 180;
+    const angle = (WIND_DEG * Math.PI) / 180 + gauss() * spread;
+    waves.push({
+      dirX: Math.cos(angle),
+      dirZ: Math.sin(angle),
+      k,
+      amp,
+      omega,
+      q: 0,
+      phase: rand() * 2 * Math.PI,
+    });
+  }
+  waves.sort((a, b) => a.k - b.k); // longest first
+  // Only displaced waves pinch; an equal share each keeps the sum < 1 (no looping crests).
+  for (let i = 0; i < DISPLACED_COUNT; i++)
+    waves[i].q = DISPLACED_STEEPNESS / DISPLACED_COUNT / (waves[i].k * waves[i].amp);
+  return waves;
+}
 
-/** Displaced surface point for the undisplaced grid point (x0, z0). Mirrors `gerstner()` in the ocean shader. */
+export const WAVES: readonly Wave[] = buildWaves();
+export const MAX_WAVES = WAVE_COUNT;
+
+/** Displaced surface point for the undisplaced grid point (x0, z0), using the first `count` waves. Mirrors the shader. */
 export function displace(x0: number, z0: number, t: number, count: number, out = { x: 0, y: 0, z: 0 }) {
   out.x = x0;
   out.y = 0;
   out.z = z0;
   for (let i = 0; i < count; i++) {
     const w = WAVES[i];
-    const th = w.k * (w.dirX * x0 + w.dirZ * z0) - w.omega * t;
+    const th = w.k * (w.dirX * x0 + w.dirZ * z0) - w.omega * t + w.phase;
     const c = Math.cos(th);
     out.x += w.q * w.amp * w.dirX * c;
     out.z += w.q * w.amp * w.dirZ * c;

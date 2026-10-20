@@ -2,16 +2,37 @@
 
 import { useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
-import { BufferGeometry, Color, Float32BufferAttribute, MeshStandardMaterial, Vector2, Vector4 } from "three";
+import { useTexture } from "@react-three/drei";
+import {
+  BufferGeometry,
+  Color,
+  Float32BufferAttribute,
+  Matrix3,
+  Matrix4,
+  MeshPhysicalMaterial,
+  Vector2,
+  Vector3,
+  Vector4,
+  type Texture,
+} from "three";
 import { PROFILES } from "@/experience/quality";
 import { useExp } from "@/experience/store";
 import { SUN } from "../environment/Environment";
-import { MAX_WAVES, WAVES } from "./waves";
+import { BAND_DEG, SKY_BAND, SKY_YAW } from "../environment/sky";
+import { MAX_WAVES, WAVES, WIND_DEG } from "./waves";
 
 /** Half-length (z) and half-beam (x) of an ellipse that fits inside the hull at the waterline, in metres. */
 export const HULL_FOOTPRINT = [13, 3.4] as const;
-const RADIUS = 3000; // fog hides the rim well before this
+const RADIUS = 3000;
 const INNER = 0.3; // first ring radius, metres
+
+// Owner-approved palette (sRGB display colours; THREE.Color converts them to linear).
+export const OCEAN_PALETTE = {
+  deep: "#123D69", // water body / absorption: troughs and steep downward views near the ship
+  main: "#087FAD", // dominant scattered colour at mid distance
+  sunlit: "#27B7C5", // subsurface transmission: thin crests lit from behind, around foam
+  skyReflection: "#80B8E8", // Fresnel sky reflection towards the horizon, and the haze band
+};
 
 /**
  * Polar grid centred on the camera: `segments` vertices per ring, ring spacing equal to the arc spacing (dr = 2πr/M),
@@ -38,44 +59,34 @@ function oceanGeometry(segments: number) {
   return geo;
 }
 
-// Shared by both stages. Mirrors `displace()` in waves.ts; `fade` attenuates waves too short for the vertex grid
-// (vertex stage) or for the pixel footprint (fragment stage), the usual band-limiting that stops aliasing and shimmer.
+// Shared by both stages. Mirrors `displace()` in waves.ts. Waves are sorted longest first, so once one is filtered out
+// (too short for the vertex grid or the pixel) every later one is too, and the loop can stop.
 const common = /* glsl */ `
   uniform float uTime;
-  uniform int uWaveCount;
+  uniform int uDisplaced;             // waves that move vertices (and buoyancy)
+  uniform int uNormalWaves;           // waves in the per-pixel normal
   uniform vec4 uWaves[${MAX_WAVES}];  // dirX, dirZ, k, amp
-  uniform vec2 uWaves2[${MAX_WAVES}]; // omega, q
+  uniform vec3 uWaves2[${MAX_WAVES}]; // omega, q, phase
   uniform vec2 uCenter;               // camera xz: the grid follows it
   uniform float uSegments;
   varying vec2 vP0;                   // undisplaced world xz
 
-  // Vertex spacing of the polar grid at this point (radial = arc spacing).
   float gridSpacing(vec2 p0) { return max(0.06, length(p0 - uCenter) * 6.2832 / uSegments); }
+  // 1 while a wave spans >= 6 samples, 0 below 3: the usual band-limit against aliasing.
+  float bandLimit(float k, float spacing) { return smoothstep(3.0, 6.0, 6.2832 / (k * spacing)); }
 
-  float waveFade(int i, float spacing) {
-    float wavelength = 6.2832 / uWaves[i].z;
-    return smoothstep(3.0, 6.0, wavelength / spacing);
-  }
-
-  // Position, unnormalised tangents (for the normal) and the horizontal Jacobian (< 1 where crests squeeze into foam).
-  void gerstner(vec2 p0, float vertexSpacing, float pixelFootprint, out vec3 p, out vec3 n, out float jacobian) {
-    p = vec3(p0.x, 0.0, p0.y);
-    vec3 dx = vec3(1.0, 0.0, 0.0);
-    vec3 dz = vec3(0.0, 0.0, 1.0);
+  vec3 displaced(vec2 p0, float spacing) {
+    vec3 p = vec3(p0.x, 0.0, p0.y);
     for (int i = 0; i < ${MAX_WAVES}; i++) {
-      if (i >= uWaveCount) break;
-      float f = waveFade(i, vertexSpacing) * waveFade(i, pixelFootprint * 0.75);
+      if (i >= uDisplaced) break;
+      float f = bandLimit(uWaves[i].z, spacing);
+      if (f <= 0.0) break;
       vec2 d = uWaves[i].xy;
-      float k = uWaves[i].z, a = uWaves[i].w * f, q = uWaves2[i].y;
-      float th = k * dot(d, p0) - uWaves2[i].x * uTime;
-      float c = cos(th), s = sin(th);
-      p += vec3(q * a * d.x * c, a * s, q * a * d.y * c);
-      float qak = q * a * k, ak = a * k;
-      dx += vec3(-qak * d.x * d.x * s, ak * d.x * c, -qak * d.x * d.y * s);
-      dz += vec3(-qak * d.x * d.y * s, ak * d.y * c, -qak * d.y * d.y * s);
+      float a = uWaves[i].w * f;
+      float th = uWaves[i].z * dot(d, p0) - uWaves2[i].x * uTime + uWaves2[i].z;
+      p += vec3(uWaves2[i].y * a * d.x * cos(th), a * sin(th), uWaves2[i].y * a * d.y * cos(th));
     }
-    n = normalize(cross(dz, dx));
-    jacobian = dx.x * dz.z - dx.z * dz.x;
+    return p;
   }
 `;
 
@@ -86,57 +97,106 @@ const vertexPars = /* glsl */ `
 
 const fragmentPars = /* glsl */ `
   ${common}
-  uniform vec3 uDeep;
-  uniform vec3 uShallow;
+  uniform vec3 uDeep, uMain, uSunlit, uSkyReflection;
+  uniform sampler2D uBand;
+  uniform mat3 uSkyRot;
+  uniform vec2 uBandRange;
   uniform vec2 uHull;
   uniform vec3 uSunDir;
+  uniform vec2 uWind;
+  uniform float uReflectScale, uReflectTint, uHazeDistance;
   varying vec3 vWorld;
 
-  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  // Value noise with analytic derivatives (xy = gradient, z = value): smooth ripple normals without a texture.
-  vec3 noised(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
-    float a = hash(i), b = hash(i + vec2(1, 0)), c = hash(i + vec2(0, 1)), d = hash(i + vec2(1, 1));
-    return vec3(du * (vec2(b - a, c - a) + (a - b - c + d) * u.yx), a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y);
-  }
-  // Two ripple scales in different directions and rotations, so neither tiles visibly; each fades by pixel footprint.
-  vec2 rippleSlope(vec2 p, float footprint, out float kept) {
-    const mat2 R1 = mat2(0.8, -0.6, 0.6, 0.8);
-    const mat2 R2 = mat2(0.28, 0.96, -0.96, 0.28);
-    float f1 = smoothstep(2.0, 6.0, 2.2 / footprint), f2 = smoothstep(2.0, 6.0, 0.7 / footprint);
-    // Chain rule: d/dp n(R p / s) = Rᵀ ∇n / s.
-    vec2 g1 = transpose(R1) * noised(R1 * p / 2.2 + vec2(0.21, 0.13) * uTime).xy / 2.2;
-    vec2 g2 = transpose(R2) * noised(R2 * p / 0.7 - vec2(0.17, 0.31) * uTime).xy / 0.7;
-    kept = (f1 + f2) * 0.5;
-    return g1 * 0.24 * f1 + g2 * 0.1 * f2;
-  }
-  float fbm(vec2 p, float footprint) {
-    float v = 0.0, amp = 0.55, scale = 0.45;
-    for (int i = 0; i < 3; i++) {
-      v += amp * noised(p * scale).z * smoothstep(1.5, 4.0, 1.0 / (scale * footprint));
-      amp *= 0.5;
-      scale *= 2.7;
+  struct Surface { vec3 normal; float lostVariance; float jacobian; float height; };
+
+  // Analytic Gerstner normal from every wave the pixel can resolve; the slope variance of waves filtered out is returned
+  // so it can become roughness (Toksvig/LEAN-style): far water gets smoothly rougher instead of sparkling or streaking.
+  Surface surface(vec2 p0, float vertexSpacing, float footprint) {
+    vec3 dx = vec3(1.0, 0.0, 0.0), dz = vec3(0.0, 0.0, 1.0);
+    float lost = 0.0, height = 0.0;
+    for (int i = 0; i < ${MAX_WAVES}; i++) {
+      if (i >= uNormalWaves) break;
+      float k = uWaves[i].z, a0 = uWaves[i].w;
+      float f = bandLimit(k, footprint);
+      // Displaced waves also follow the vertex band-limit, so shading matches the silhouette.
+      if (i < uDisplaced) f *= bandLimit(k, vertexSpacing);
+      lost += (1.0 - f * f) * 0.5 * (k * a0) * (k * a0);
+      if (f <= 0.0) continue; // later waves only add lost variance: cheap
+      vec2 d = uWaves[i].xy;
+      float a = a0 * f, q = uWaves2[i].y;
+      float th = k * dot(d, p0) - uWaves2[i].x * uTime + uWaves2[i].z;
+      float c = cos(th), s = sin(th);
+      float qak = q * a * k, ak = a * k;
+      dx += vec3(-qak * d.x * d.x * s, ak * d.x * c, -qak * d.x * d.y * s);
+      dz += vec3(-qak * d.x * d.y * s, ak * d.y * c, -qak * d.y * d.y * s);
+      if (i < uDisplaced) height += a * s;
     }
-    return v;
+    Surface o;
+    o.normal = normalize(cross(dz, dx));
+    o.lostVariance = lost;
+    o.jacobian = dx.x * dz.z - dx.z * dz.x; // < 1 where crests pinch: whitecaps
+    o.height = height;
+    return o;
   }
+
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+  }
+  // Foam breakup in a wind-aligned frame (short streaks along the wind), octaves dropped below the pixel footprint.
+  float foamNoise(vec2 p, float footprint) {
+    vec2 q = vec2(dot(p, uWind), dot(p, vec2(-uWind.y, uWind.x))) * vec2(0.6, 1.4);
+    float v = 0.0, amp = 0.5, scale = 0.7;
+    for (int i = 0; i < 3; i++) {
+      v += amp * vnoise(q * scale + float(i) * 7.3 + uTime * 0.05) * smoothstep(1.5, 4.0, 1.0 / (scale * footprint));
+      amp *= 0.5;
+      scale *= 2.3;
+    }
+    return v / 0.875;
+  }
+  // The photographed sky just above the horizon in this view direction: what the far sea must dissolve into.
+  vec3 horizonColor(vec3 dir) {
+    vec3 d = uSkyRot * normalize(vec3(dir.x, 0.0, dir.z));
+    float el = radians(0.6);
+    vec2 uv = vec2(atan(d.z, d.x) / 6.28318530718 + 0.5, (el - uBandRange.x) / (uBandRange.y - uBandRange.x));
+    return pow(texture2D(uBand, uv).rgb, vec3(2.2)); // sRGB photo → linear, matching the rest of this shader
+  }
+  vec3 softClip(vec3 x) { return mix(x, 0.8 + 0.2 * (1.0 - exp(-(x - 0.8) / 0.2)), step(0.8, x)); }
 `;
 
 function oceanMaterial() {
+  const lin = (hex: string) => new Color(hex); // ColorManagement: sRGB hex → linear working space
   const uniforms = {
     uTime: { value: 0 },
-    uWaveCount: { value: MAX_WAVES },
+    uDisplaced: { value: 16 },
+    uNormalWaves: { value: MAX_WAVES },
     uWaves: { value: WAVES.map((w) => new Vector4(w.dirX, w.dirZ, w.k, w.amp)) },
-    uWaves2: { value: WAVES.map((w) => new Vector2(w.omega, w.q)) },
+    uWaves2: { value: WAVES.map((w) => new Vector3(w.omega, w.q, w.phase)) },
     uCenter: { value: new Vector2() },
     uSegments: { value: 384 },
-    uDeep: { value: new Color("#021d40") }, // sapphire body of the water; troughs go darker still
-    uShallow: { value: new Color("#1a9aa0") }, // turquoise, only where crests are thin and backlit by the sun
+    uDeep: { value: lin(OCEAN_PALETTE.deep) },
+    uMain: { value: lin(OCEAN_PALETTE.main) },
+    uSunlit: { value: lin(OCEAN_PALETTE.sunlit) },
+    uSkyReflection: { value: lin(OCEAN_PALETTE.skyReflection) },
+    uBand: { value: null as unknown as Texture },
+    uSkyRot: { value: new Matrix3().setFromMatrix4(new Matrix4().makeRotationY(SKY_YAW)).transpose() },
+    uBandRange: { value: new Vector2((BAND_DEG.bottom * Math.PI) / 180, (BAND_DEG.top * Math.PI) / 180) },
     uHull: { value: new Vector2(HULL_FOOTPRINT[0], HULL_FOOTPRINT[1]) },
     uSunDir: { value: SUN.clone() },
+    uWind: { value: new Vector2(Math.cos((WIND_DEG * Math.PI) / 180), Math.sin((WIND_DEG * Math.PI) / 180)) },
+    uReflectScale: { value: 1.0 },
+    uReflectTint: { value: 0.65 },
+    uHazeDistance: { value: 1400 },
   };
-  // Standard PBR keeps sun specular, HDRI reflection with Fresnel (stronger towards the horizon), fog and tone mapping.
-  const mat = new MeshStandardMaterial({ roughness: 0.14, metalness: 0 });
+  // Physical PBR for the reflections: ior 1.333 gives Schlick Fresnel with F0 = 0.02, GGX sun specular from the light
+  // aligned with the photo's sun, and roughness-correct PMREM sampling of the photographed sky. Diffuse is off (water
+  // scatters from its body, added below as emission weighted by 1 − F). Not tone-mapped, like the sky photo it meets at
+  // the horizon, so the palette's display colours are reachable; highlights get a soft clip instead.
+  const mat = new MeshPhysicalMaterial({ color: 0x000000, ior: 1.333, roughness: 0.06, metalness: 0 });
+  mat.toneMapped = false;
+  mat.fog = false; // the aerial-perspective haze below replaces scene fog
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -144,65 +204,93 @@ function oceanMaterial() {
       .replace(
         "#include <beginnormal_vertex>",
         /* glsl */ `vec2 p0 = position.xz + uCenter;
-        vec3 gP, gN; float gJ;
-        gerstner(p0, gridSpacing(p0), 0.0, gP, gN, gJ);
+        vec3 gP = displaced(p0, gridSpacing(p0));
         vP0 = p0;
-        vec3 objectNormal = gN;`,
+        vec3 objectNormal = vec3(0.0, 1.0, 0.0); // the fragment stage computes the real normal per pixel`,
       )
       .replace("#include <begin_vertex>", "vec3 transformed = gP;\nvWorld = gP;");
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>\n${fragmentPars}`)
       .replace(
+        "#include <roughnessmap_fragment>",
+        /* glsl */ `#include <roughnessmap_fragment>
+        // Per-pixel surface (derivatives first: they are undefined after the hull discard below).
+        float footprint = max(length(fwidth(vP0)), 1e-4);
+        Surface S = surface(vP0, gridSpacing(vP0), footprint);
+        // GGX alpha² grows by the filtered-out slope variance (×2 for two axes), from crisp facets near the camera.
+        float alpha = sqrt(pow2(pow2(roughnessFactor)) + 2.0 * (S.lostVariance + 0.003)) /* + sub-0.5 m wind ripples, never modelled as waves */;
+        roughnessFactor = clamp(sqrt(alpha), 0.06, 0.6);`,
+      )
+      .replace(
         "#include <normal_fragment_maps>",
         /* glsl */ `#include <normal_fragment_maps>
-        // Per-pixel surface from the same waves: no facets between vertices, and band-limited to the pixel footprint.
-        float footprint = max(length(fwidth(vP0)), 1e-4);
-        vec3 sP, sN; float sJ;
-        gerstner(vP0, gridSpacing(vP0), footprint, sP, sN, sJ);
-        float kept;
-        vec2 slope = rippleSlope(vP0, footprint, kept);
-        vec3 worldNormal = normalize(sN - vec3(slope.x, 0.0, slope.y));
-        normal = normalize(mat3(viewMatrix) * worldNormal);
-        // Specular anti-aliasing: detail filtered out of the normal becomes roughness, so the far glint softens, not sparkles.
-        roughnessFactor = mix(0.42, roughnessFactor, kept);
-
-        // Body: sapphire, darker in troughs. Turquoise only on high crests the sun shines through towards the camera.
-        vec3 viewDir = normalize(cameraPosition - sP);
-        float trough = smoothstep(0.4, -0.7, sP.y);
-        float backlit = pow(max(dot(-viewDir.xz, uSunDir.xz) * 0.5 + 0.5, 0.0), 3.0);
-        float thinCrest = smoothstep(0.35, 1.0, sP.y) * backlit;
-        diffuseColor.rgb = mix(uDeep * mix(1.0, 0.55, trough), uShallow, thinCrest * 0.7);
-
-        // The ship never moves horizontally, so a fixed ellipse inside its waterline keeps water out of the hold.
+        normal = normalize(mat3(viewMatrix) * S.normal);`,
+      )
+      .replace(
+        "#include <lights_fragment_maps>",
+        /* glsl */ `// A reflection ray aimed below the horizon would, on a real sea, hit the next wave and see near-horizon sky; the
+        // environment map's lower hemisphere is dark ground instead, which painted dark streaks across grazing water.
+        // Bend the normal so the sampled reflection never dips below ~2° (sky lookup only; geometry and sun glint unchanged).
+        {
+          vec3 rw = (vec4(reflect(-geometryViewDir, geometryNormal), 0.0) * viewMatrix).xyz;
+          if (rw.y < 0.04) {
+            vec3 rv = (viewMatrix * vec4(normalize(vec3(rw.x, 0.0, rw.z)) * 0.9992 + vec3(0.0, 0.04, 0.0), 0.0)).xyz;
+            geometryNormal = normalize(geometryViewDir + normalize(rv));
+          }
+        }
+        #include <lights_fragment_maps>`,
+      )
+      .replace(
+        "#include <emissivemap_fragment>",
+        /* glsl */ `#include <emissivemap_fragment>
+        vec3 toFrag = normalize(vWorld - cameraPosition);
+        float NdotV = clamp(dot(S.normal, -toFrag), 0.0, 1.0);
+        float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
+        float dist = length(vWorld.xz - cameraPosition.xz);
+        // Body: Deep water in troughs and looking steeply down near the ship, Main ocean at mid distance.
+        float down = smoothstep(0.05, 0.35, -toFrag.y) * (1.0 - smoothstep(80.0, 320.0, dist));
+        float trough = smoothstep(0.1, -0.6, S.height);
+        vec3 body = mix(uMain, uDeep, clamp(max(down, trough * 0.8), 0.0, 1.0));
+        // Hull contact: the water darkens where it meets the hull (shadowed, no sky light).
         float hull = dot(vWorld.xz / uHull.yx, vWorld.xz / uHull.yx);
+        body *= mix(0.45, 1.0, smoothstep(1.05, 1.5, hull));
+        // Subsurface Sunlit water: only thin crests lit from behind (looking towards the sun through them).
+        float backlit = pow(clamp(dot(toFrag.xz, uSunDir.xz) / max(length(toFrag.xz) * length(uSunDir.xz), 1e-3), 0.0, 1.0), 2.0);
+        float crest = smoothstep(0.05, 0.45, S.height) * smoothstep(1.0, 0.85, S.jacobian + 0.1);
+        totalEmissiveRadiance = body * (1.0 - fresnel) + uSunlit * crest * backlit * 1.3;`,
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        /* glsl */ `
+        // Full-strength reflections (scaling them down made high-Fresnel wave backs the darkest pixels: dark streaks).
+        // Their hue is steered towards the Sky reflection colour at equal brightness, so cloud reflections still read
+        // and the far sea averages that blue rather than the photo's grey horizon haze.
+        float lum = dot(totalSpecular, vec3(0.2126, 0.7152, 0.0722));
+        vec3 tinted = uSkyReflection * lum / dot(uSkyReflection, vec3(0.2126, 0.7152, 0.0722));
+        float far = smoothstep(40.0, 600.0, dist);
+        // The photo's low sky is a dull grey haze: reflections of it (wave faces at grazing angles) take the full blue.
+        float lowSky = 1.0 - smoothstep(0.02, 0.3, reflect(toFrag, S.normal).y);
+        float tint = max(uReflectTint + (1.0 - uReflectTint) * far * 0.6, lowSky);
+        // Near the camera the water body shows through more (steeper view, the eye sees into the water).
+        vec3 reflected = mix(totalSpecular, tinted, tint) * uReflectScale * mix(0.7, 1.0, far);
+        outgoingLight = totalEmissiveRadiance + reflected;
 
-        // Foam: whitecaps where crests are squeezed and white water lapping the hull, as soft-edged noise streaks.
-        float camDist = length(vViewPosition);
-        // Edge softness from the pixel footprint (fbm changes by ~1 per 0.5 m), so foam is never sharper than a pixel.
-        // Not fwidth(): the noise below only runs where foam can appear, and derivatives are undefined inside branches.
-        float edge = 0.12 + min(2.0 * footprint, 0.15);
-        float whitecap = 0.0;
-        if (sJ < 0.92) {
-          float field = fbm(vP0 + vec2(0.04, 0.0) * uTime, footprint) * 0.6
-            + fbm(vP0 * vec2(2.4, 0.8) - vec2(0.0, 0.08) * uTime, footprint) * 0.4;
-          // Close to the camera a whitecap is a large blotch; keep only a faint streak there.
-          whitecap = smoothstep(0.92, 0.76, sJ) * smoothstep(0.5 - edge, 0.5 + edge, field)
-            * mix(0.15, 1.0, smoothstep(45.0, 150.0, camDist))
-            * mix(1.0, 0.35, smoothstep(250.0, 800.0, camDist)); // far caps are sub-pixel: keep coverage, not glare
-        }
-        // The hull's real waterline sits at ellipse value ≈ 1.3 (stern) to 1.55 (sides). White water hugs it as streaks
-        // stretched along the hull, with a ragged outer reach, rather than one solid band.
-        float hullBand = 0.0;
-        if (hull < 2.1) {
-          float lapN = fbm(vP0 * vec2(1.3, 0.4) + vec2(0.0, 0.25) * uTime, footprint);
-          hullBand = smoothstep(1.5 + 0.6 * lapN, 1.25, hull)
-            * smoothstep(0.2 - edge, 0.44 + edge, lapN + 0.12 * sin(uTime * 1.3 + vP0.y * 0.7));
-        }
-        float foam = clamp(max(whitecap, hullBand), 0.0, 1.0);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.95, 0.97), foam);
-        roughnessFactor = mix(roughnessFactor, 0.9, foam);
-        // After every derivative (fwidth) above: they are undefined once a fragment may have discarded.
-        if (hull < 1.0) discard;`,
+        // Foam: whitecaps from the pinch, and white water along the hull, both soft-edged and broken into wind streaks.
+        float n = foamNoise(vP0, footprint);
+        float edge = 0.1 + min(2.0 * footprint, 0.15);
+        float whitecap = smoothstep(0.84, 0.66, S.jacobian) * smoothstep(0.55 - edge, 0.55 + edge, n);
+        float lap = smoothstep(1.75, 1.2, hull) * smoothstep(0.42 - edge, 0.6 + edge, n + 0.15 * sin(uTime * 1.2 + vP0.y * 0.8));
+        float foam = clamp(max(whitecap, lap), 0.0, 1.0) * (1.0 - smoothstep(600.0, 1500.0, dist));
+        vec3 foamColor = vec3(0.86, 0.9, 0.93) * (0.75 + 0.25 * max(S.normal.y, 0.0));
+        outgoingLight = mix(outgoingLight + uSunlit * foam * 0.25, foamColor, foam * 0.9);
+
+        // Aerial perspective: the sea dissolves into the photo's own horizon (per direction) over a soft band: no line.
+        float haze = 1.0 - exp(-pow(dist / uHazeDistance, 1.6));
+        // The last stretch ends on the photo itself so there is no line; before that, the Sky reflection blue band.
+        vec3 hazeColor = mix(uSkyReflection, horizonColor(toFrag), smoothstep(0.55, 1.0, haze));
+        outgoingLight = mix(softClip(outgoingLight), hazeColor, haze);
+        if (hull < 1.0) discard; // the hold: after every derivative above
+        #include <opaque_fragment>`,
       );
   };
   return { mat, uniforms };
@@ -213,12 +301,16 @@ const { mat, uniforms } = oceanMaterial();
 
 export function Ocean() {
   const quality = useExp((s) => s.quality);
-  const { oceanSegments, waves } = PROFILES[quality];
+  const { oceanSegments, waves, normalWaves } = PROFILES[quality];
   const geometry = useMemo(() => oceanGeometry(oceanSegments), [oceanSegments]);
+  // The small sky band is enough for a horizon colour (and already cached on the adaptive profile).
+  const band = useTexture(SKY_BAND.adaptive);
 
   useFrame(({ clock, camera }) => {
     uniforms.uTime.value = clock.elapsedTime;
-    uniforms.uWaveCount.value = waves;
+    uniforms.uBand.value = band;
+    uniforms.uDisplaced.value = waves;
+    uniforms.uNormalWaves.value = normalWaves;
     uniforms.uSegments.value = oceanSegments;
     uniforms.uCenter.value.set(camera.position.x, camera.position.z);
   });
