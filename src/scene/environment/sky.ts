@@ -1,7 +1,7 @@
 import { MathUtils, Vector3 } from "three";
 
 // Poly Haven "kloofendal_48d_partly_cloudy_puresky" (CC0). One photo serves as backdrop (LDR band) and lighting (1K HDR).
-export const SKY_HDR = "/hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr";
+export const SKY_HDR = "/hdri/kloofendal_48d_partly_cloudy_puresky_1k_sea.hdr"; // lower half = mirrored sky (assets-src/scripts/sea-hdr.py)
 export const SKY_BAND = {
   high: "/sky/kloofendal_48d_partly_cloudy_puresky_band_8192.jpg",
   adaptive: "/sky/kloofendal_48d_partly_cloudy_puresky_band_4096.jpg",

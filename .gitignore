@@ -51,3 +51,4 @@ next-env.d.ts
 /assets-src/ship_steering_wheel*
 /assets-src/seadogs_compass/
 /assets-src/weathered_planks/
+/assets-src/reference/
