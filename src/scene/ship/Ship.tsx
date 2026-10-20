@@ -1,37 +1,52 @@
 "use client";
 
-import { useState, type Ref } from "react";
+import { useRef, useState, type Ref } from "react";
 import { useCursor, useGLTF } from "@react-three/drei";
-import type { Group } from "three";
+import { useFrame, useThree } from "@react-three/fiber";
+import { MathUtils, type Group } from "three";
+import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
+import { PROFILES } from "@/experience/quality";
 import { useExp } from "@/experience/store";
+import { DRAFT, INERTIA, targetPose } from "./buoyancy";
 
-// shortcut: primitive greybox ship, replaced by the rigged ship.glb in Phase 1/2 (same object names: Wheel, Mast, Sail).
+// Poly Haven "Ship Pinnace" (CC0, see ASSETS.md): metres, bow towards +z, keel at y = -2.4.
+export const SHIP_URL = "/models/ship-pinnace.glb";
+/** Greybox wheel stand-in on the quarterdeck; Phase 2 replaces it with the wheel split out of the model in Blender. */
+export const HELM_POSITION: [number, number, number] = [0, 6.4, -9.6];
+
+const ktx2 = new KTX2Loader().setTranscoderPath("/basis/");
+
 export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
-  const crate = useGLTF("/models/sample-crate.glb"); // Phase 0 pipeline proof (Meshopt-compressed)
+  const gl = useThree((s) => s.gl);
+  // Cast: drei types expect three-stdlib's copy of the same KTX2Loader class.
+  const { scene } = useGLTF(SHIP_URL, false, true, (loader) =>
+    loader.setKTX2Loader(ktx2.detectSupport(gl) as never),
+  );
+  const hull = useRef<Group>(null);
   const canTakeHelm = useExp((s) => s.state.name === "arrival");
   const [hovered, setHovered] = useState(false);
   useCursor(hovered && canTakeHelm);
 
+  // Rides the same Gerstner surface the ocean shader draws (same clock, same wave count).
+  useFrame(({ clock }, dt) => {
+    const g = hull.current;
+    if (!g) return;
+    const pose = targetPose(clock.elapsedTime, PROFILES[useExp.getState().quality].waves);
+    const step = Math.min(dt, 0.1); // no lurch after a stalled frame
+    g.position.y = MathUtils.damp(g.position.y, pose.y, INERTIA, step);
+    g.rotation.x = MathUtils.damp(g.rotation.x, pose.pitch, INERTIA, step);
+    g.rotation.z = MathUtils.damp(g.rotation.z, pose.roll, INERTIA, step);
+  });
+
   return (
-    <group>
-      <mesh position={[0, 0.2, 0]}>
-        <boxGeometry args={[2.6, 1.4, 8]} />
-        <meshStandardMaterial color="#4a2c1a" roughness={0.85} />
-      </mesh>
-      <mesh name="Mast" position={[0, 4, -0.5]}>
-        <cylinderGeometry args={[0.09, 0.13, 7.4]} />
-        <meshStandardMaterial color="#3b2416" />
-      </mesh>
-      <mesh name="Sail" position={[0, 6.2, -0.35]}>
-        <boxGeometry args={[2.8, 0.35, 0.35]} />
-        <meshStandardMaterial color="#efe6d2" />
-      </mesh>
-      <primitive object={crate.scene} position={[0.7, 1.3, -2.4]} scale={0.6} />
+    <group ref={hull} position-y={-DRAFT}>
+      <primitive object={scene} />
 
       <group
         ref={wheelRef}
         name="Wheel"
-        position={[0, 1.9, 3]}
+        position={HELM_POSITION}
+        scale={1.4}
         onClick={(e) => {
           e.stopPropagation();
           useExp.getState().dispatch({ type: "WHEEL" });
@@ -53,5 +68,3 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
     </group>
   );
 }
-
-useGLTF.preload("/models/sample-crate.glb");

@@ -3,12 +3,12 @@ import { CatmullRomCurve3, Vector3, type Object3D } from "three";
 import type { Cue } from "@/audio/audio";
 import { rig } from "@/scene/CameraRig";
 
-// Shot framing for the greybox ship (stern at +z, mast at z = -0.5). Retuned when the real ship lands.
-export const HELM_CAMERA = { position: new Vector3(4.5, 3.4, 9), target: new Vector3(0, 1.6, 3) };
-const MAST_CAMERA = { position: new Vector3(3.2, 4.6, 1.2), target: new Vector3(0, 5, -0.5) };
+// Framing for the Pinnace (metres; bow +z, helm stand-in at z = -9.6, mainmast at z ≈ -2.5).
+export const HELM_CAMERA = { position: new Vector3(22, 12, -48), target: new Vector3(0, 11, -6) };
+export const MAST_CAMERA = { position: new Vector3(9, 11, -11), target: new Vector3(0, 16, -2.5) };
 const cameraPath = new CatmullRomCurve3([
   HELM_CAMERA.position,
-  new Vector3(5.2, 4.2, 5),
+  new Vector3(17, 12.5, -26),
   MAST_CAMERA.position,
 ]);
 

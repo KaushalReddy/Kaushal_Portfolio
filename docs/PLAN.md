@@ -8,7 +8,7 @@ Approved plan (original + revision), condensed. This is the source of truth betw
 |---|---|
 | 0: Greybox prototype | ✅ Done (`main`, efefe4a). Vercel deploy and reference-site review still open. |
 | 0.5: Hardening (Vitest, GSAP run lifecycle, typed content) | ✅ Done (merged to `main`). KTX2 proof deferred to Phase 1. |
-| 1: Ship and ocean foundation | Not started |
+| 1: Ship and ocean foundation | Committed on branch `phase-1`, awaiting owner review of the arrival look. Ship GLB 12.2 MB (over the ~8 MB budget; decision pending). |
 | 2–7 | Not started |
 
 ## Working rules

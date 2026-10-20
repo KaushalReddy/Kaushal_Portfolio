@@ -62,6 +62,9 @@ const NAVIGABLE = new Set<ExpState["name"]>([
 
 /** Returns the same object when the event is not valid in the current state, so callers can ignore no-ops. */
 export function transition(state: ExpState, event: ExpEvent): ExpState {
+  // The canvas error boundary can fire from any state once the scene is up.
+  if (event.type === "FAILED")
+    return state.name === "fallback" || state.name === "error" ? state : { name: "error" };
   if (event.type === "NAVIGATE") {
     return NAVIGABLE.has(state.name) ? { name: "travelling", target: event.target } : state;
   }
@@ -80,7 +83,6 @@ export function transition(state: ExpState, event: ExpEvent): ExpState {
   switch (state.name) {
     case "loading":
       if (event.type === "LOADED") return { name: "arrival" };
-      if (event.type === "FAILED") return { name: "error" };
       if (event.type === "NO_WEBGL") return { name: "fallback" };
       return state;
     case "error":

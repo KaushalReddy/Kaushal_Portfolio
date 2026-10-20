@@ -62,3 +62,13 @@ test("restart and error recovery", () => {
   expect(run([{ type: "FAILED" }, { type: "RETRY" }])).toEqual({ name: "loading" });
   expect(run([{ type: "NO_WEBGL" }, { type: "RESTART" }])).toEqual({ name: "fallback" });
 });
+
+test("a canvas failure from any running state goes to error, and retry reloads", () => {
+  const helm = run([{ type: "LOADED" }, { type: "WHEEL" }]);
+  const error = transition(helm, { type: "FAILED" });
+  expect(error).toEqual({ name: "error" });
+  expect(transition(error, { type: "FAILED" })).toBe(error);
+  expect(transition(error, { type: "RETRY" })).toEqual({ name: "loading" });
+  const fallback = run([{ type: "NO_WEBGL" }]);
+  expect(transition(fallback, { type: "FAILED" })).toBe(fallback);
+});

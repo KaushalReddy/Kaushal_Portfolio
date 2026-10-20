@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { audio } from "@/audio/audio";
 import { rig } from "@/scene/CameraRig";
 import { skipSequence, startDirector } from "./director";
+import { MAST_CAMERA } from "./sequences/helmToMast";
 import { initialState, type ExpEvent } from "./machine";
 import { useExp } from "./store";
 
@@ -46,7 +47,7 @@ test("skip lands the camera, fires no unreached cues and dispatches once", () =>
   expect(state()).toBe("sailReveal");
   expect(seqDone()).toHaveLength(1);
   expect(audio.play).not.toHaveBeenCalled();
-  expect(rig.target.y).toBeCloseTo(5); // MAST_CAMERA target: the replayed onUpdate ran
+  expect(rig.target.y).toBeCloseTo(MAST_CAMERA.target.y); // the replayed onUpdate ran
 });
 
 test("skip after a cue fired does not replay it", () => {
@@ -106,4 +107,14 @@ test("StrictMode-style double mount runs one sequence", () => {
   expect(seqDone()).toHaveLength(1);
   expect(audio.play).toHaveBeenCalledTimes(1);
   expect(state()).toBe("sailReveal");
+});
+
+test("nav stub: travelling completes once and lands on the station", () => {
+  skipSequence(); // → sailReveal
+  useExp.setState({ state: { name: "arrival" } });
+  send({ type: "NAVIGATE", target: "contact" });
+  expect(state()).toBe("travelling");
+  timeline().progress(1);
+  expect(state()).toBe("contact");
+  expect(seqDone().filter((e) => e.seq === "travelling")).toHaveLength(1);
 });
