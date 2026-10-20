@@ -21,6 +21,7 @@ const SAIL_TINT = [1.85, 1.7, 1.38] as const;
 
 export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
   const gl = useThree((s) => s.gl);
+  const maxAnisotropy = gl.capabilities.getMaxAnisotropy();
   // Cast: drei types expect three-stdlib's copy of the same KTX2Loader class.
   const { scene } = useGLTF(SHIP_URL, false, true, (loader) =>
     loader.setKTX2Loader(ktx2.detectSupport(gl) as never),
@@ -33,6 +34,9 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
       if (!mesh.isMesh) return;
       mesh.castShadow = mesh.receiveShadow = true; // only rendered when the profile enables shadows
       const mat = mesh.material as MeshStandardMaterial;
+      // KTX2 textures carry mipmaps; add the GPU's maximum anisotropy so decks and hull stay sharp at grazing angles.
+      for (const tex of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap])
+        if (tex) tex.anisotropy = maxAnisotropy;
       if (mat.name !== "ship_pinnace_sails") return;
       // The source leaves metallicFactor at its default of 1, so the texture made the canvas part-metal and dark.
       mat.metalness = 0;
@@ -40,7 +44,7 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
       mat.roughness = 0.85;
       mat.color.setRGB(...SAIL_TINT);
     });
-  }, [scene]);
+  }, [scene, maxAnisotropy]);
 
   // Rides the same Gerstner surface the ocean shader draws (same clock, same wave count).
   useFrame(({ clock }, dt) => {

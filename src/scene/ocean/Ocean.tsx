@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Color, MeshStandardMaterial, PlaneGeometry, Vector2, Vector4, type BufferAttribute } from "three";
+import { BufferGeometry, Color, Float32BufferAttribute, MeshStandardMaterial, Vector2, Vector4 } from "three";
 import { PROFILES } from "@/experience/quality";
 import { useExp } from "@/experience/store";
 import { SUN } from "../environment/Environment";
@@ -10,36 +10,63 @@ import { MAX_WAVES, WAVES } from "./waves";
 
 /** Half-length (z) and half-beam (x) of an ellipse that fits inside the hull at the waterline, in metres. */
 export const HULL_FOOTPRINT = [13, 3.4] as const;
-const RADIUS = 2500; // fog hides the rim well before this
-const CURVE = 5.4; // sinh remap: ~0.5 m vertex spacing at the ship (high profile), coarse at the horizon
+const RADIUS = 3000; // fog hides the rim well before this
+const INNER = 0.3; // first ring radius, metres
 
-/** Grid on the xz plane, dense in the middle where the ship and camera are. */
+/**
+ * Polar grid centred on the camera: `segments` vertices per ring, ring spacing equal to the arc spacing (dr = 2πr/M),
+ * so triangles stay square-ish and shrink to centimetres under the camera while growing smoothly to the horizon.
+ */
 function oceanGeometry(segments: number) {
-  const geo = new PlaneGeometry(2, 2, segments, segments).rotateX(-Math.PI / 2);
-  const pos = geo.getAttribute("position") as BufferAttribute;
-  const remap = (u: number) => (RADIUS * Math.sinh(CURVE * u)) / Math.sinh(CURVE);
-  for (let i = 0; i < pos.count; i++) pos.setX(i, remap(pos.getX(i))).setZ(i, remap(pos.getZ(i)));
-  geo.computeBoundingSphere();
+  const radii = [0, INNER];
+  while (radii.at(-1)! < RADIUS) radii.push(radii.at(-1)! * (1 + (2 * Math.PI) / segments));
+  const pos: number[] = [0, 0, 0];
+  for (let r = 1; r < radii.length; r++)
+    for (let s = 0; s < segments; s++) {
+      const a = (s / segments) * 2 * Math.PI;
+      pos.push(Math.cos(a) * radii[r], 0, Math.sin(a) * radii[r]);
+    }
+  const index: number[] = [];
+  const v = (r: number, s: number) => 1 + (r - 1) * segments + (s % segments);
+  for (let s = 0; s < segments; s++) index.push(0, v(1, s + 1), v(1, s));
+  for (let r = 1; r < radii.length - 1; r++)
+    for (let s = 0; s < segments; s++)
+      index.push(v(r, s), v(r, s + 1), v(r + 1, s), v(r, s + 1), v(r + 1, s + 1), v(r + 1, s));
+  const geo = new BufferGeometry();
+  geo.setAttribute("position", new Float32BufferAttribute(pos, 3));
+  geo.setIndex(index);
   return geo;
 }
 
-// Mirrors `displace()` in waves.ts, plus the analytic normal (derivatives of the Gerstner sum).
-const gerstner = /* glsl */ `
+// Shared by both stages. Mirrors `displace()` in waves.ts; `fade` attenuates waves too short for the vertex grid
+// (vertex stage) or for the pixel footprint (fragment stage), the usual band-limiting that stops aliasing and shimmer.
+const common = /* glsl */ `
   uniform float uTime;
   uniform int uWaveCount;
   uniform vec4 uWaves[${MAX_WAVES}];  // dirX, dirZ, k, amp
   uniform vec2 uWaves2[${MAX_WAVES}]; // omega, q
-  varying vec3 vWorld;
-  varying float vJacobian;
+  uniform vec2 uCenter;               // camera xz: the grid follows it
+  uniform float uSegments;
+  varying vec2 vP0;                   // undisplaced world xz
 
-  void gerstner(vec2 p0, out vec3 p, out vec3 n) {
+  // Vertex spacing of the polar grid at this point (radial = arc spacing).
+  float gridSpacing(vec2 p0) { return max(0.06, length(p0 - uCenter) * 6.2832 / uSegments); }
+
+  float waveFade(int i, float spacing) {
+    float wavelength = 6.2832 / uWaves[i].z;
+    return smoothstep(3.0, 6.0, wavelength / spacing);
+  }
+
+  // Position, unnormalised tangents (for the normal) and the horizontal Jacobian (< 1 where crests squeeze into foam).
+  void gerstner(vec2 p0, float vertexSpacing, float pixelFootprint, out vec3 p, out vec3 n, out float jacobian) {
     p = vec3(p0.x, 0.0, p0.y);
     vec3 dx = vec3(1.0, 0.0, 0.0);
     vec3 dz = vec3(0.0, 0.0, 1.0);
     for (int i = 0; i < ${MAX_WAVES}; i++) {
       if (i >= uWaveCount) break;
+      float f = waveFade(i, vertexSpacing) * waveFade(i, pixelFootprint * 0.75);
       vec2 d = uWaves[i].xy;
-      float k = uWaves[i].z, a = uWaves[i].w, q = uWaves2[i].y;
+      float k = uWaves[i].z, a = uWaves[i].w * f, q = uWaves2[i].y;
       float th = k * dot(d, p0) - uWaves2[i].x * uTime;
       float c = cos(th), s = sin(th);
       p += vec3(q * a * d.x * c, a * s, q * a * d.y * c);
@@ -48,41 +75,50 @@ const gerstner = /* glsl */ `
       dz += vec3(-qak * d.x * d.y * s, ak * d.y * c, -qak * d.y * d.y * s);
     }
     n = normalize(cross(dz, dx));
-    // < 1 where horizontal displacement squeezes the surface together: the sharp crests that break into foam.
-    vJacobian = dx.x * dz.z - dx.z * dz.x;
+    jacobian = dx.x * dz.z - dx.z * dz.x;
   }
 `;
 
-const color = /* glsl */ `
-  uniform float uTime;
+const vertexPars = /* glsl */ `
+  ${common}
+  varying vec3 vWorld;
+`;
+
+const fragmentPars = /* glsl */ `
+  ${common}
   uniform vec3 uDeep;
   uniform vec3 uShallow;
   uniform vec2 uHull;
   uniform vec3 uSunDir;
   varying vec3 vWorld;
-  varying float vJacobian;
 
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float vnoise(vec2 p) {
+  // Value noise with analytic derivatives (xy = gradient, z = value): smooth ripple normals without a texture.
+  vec3 noised(vec2 p) {
     vec2 i = floor(p), f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+    vec2 u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
+    float a = hash(i), b = hash(i + vec2(1, 0)), c = hash(i + vec2(0, 1)), d = hash(i + vec2(1, 1));
+    return vec3(du * (vec2(b - a, c - a) + (a - b - c + d) * u.yx), a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y);
   }
-  float foamNoise(vec2 p) {
-    return vnoise(p * 0.45 + uTime * 0.04) * 0.55 + vnoise(p * 1.7 - uTime * 0.07) * 0.3 + vnoise(p * 5.3) * 0.15;
+  // Two ripple scales in different directions and rotations, so neither tiles visibly; each fades by pixel footprint.
+  vec2 rippleSlope(vec2 p, float footprint, out float kept) {
+    const mat2 R1 = mat2(0.8, -0.6, 0.6, 0.8);
+    const mat2 R2 = mat2(0.28, 0.96, -0.96, 0.28);
+    float f1 = smoothstep(2.0, 6.0, 2.2 / footprint), f2 = smoothstep(2.0, 6.0, 0.7 / footprint);
+    // Chain rule: d/dp n(R p / s) = Rᵀ ∇n / s.
+    vec2 g1 = transpose(R1) * noised(R1 * p / 2.2 + vec2(0.21, 0.13) * uTime).xy / 2.2;
+    vec2 g2 = transpose(R2) * noised(R2 * p / 0.7 - vec2(0.17, 0.31) * uTime).xy / 0.7;
+    kept = (f1 + f2) * 0.5;
+    return g1 * 0.24 * f1 + g2 * 0.1 * f2;
   }
-
-  // Sub-metre ripples, normal only: too fine for the vertex grid, faded out with distance to avoid shimmer.
-  vec3 ripples(vec2 p) {
-    vec3 dn = vec3(0.0);
-    vec4 L = vec4(2.7, 1.9, 1.3, 0.9);
-    vec2 D[4] = vec2[4](vec2(0.96, 0.28), vec2(0.42, -0.91), vec2(-0.57, 0.82), vec2(0.71, 0.7));
-    for (int i = 0; i < 4; i++) {
-      float k = 6.2832 / L[i];
-      float th = k * dot(D[i], p) + float(i) * 1.7 - sqrt(9.81 * k) * uTime;
-      dn.xz -= 0.022 * D[i] * cos(th);
+  float fbm(vec2 p, float footprint) {
+    float v = 0.0, amp = 0.55, scale = 0.45;
+    for (int i = 0; i < 3; i++) {
+      v += amp * noised(p * scale).z * smoothstep(1.5, 4.0, 1.0 / (scale * footprint));
+      amp *= 0.5;
+      scale *= 2.7;
     }
-    return dn;
+    return v;
   }
 `;
 
@@ -92,52 +128,81 @@ function oceanMaterial() {
     uWaveCount: { value: MAX_WAVES },
     uWaves: { value: WAVES.map((w) => new Vector4(w.dirX, w.dirZ, w.k, w.amp)) },
     uWaves2: { value: WAVES.map((w) => new Vector2(w.omega, w.q)) },
+    uCenter: { value: new Vector2() },
+    uSegments: { value: 384 },
     uDeep: { value: new Color("#021d40") }, // sapphire body of the water; troughs go darker still
     uShallow: { value: new Color("#1a9aa0") }, // turquoise, only where crests are thin and backlit by the sun
     uHull: { value: new Vector2(HULL_FOOTPRINT[0], HULL_FOOTPRINT[1]) },
     uSunDir: { value: SUN.clone() },
   };
-  // Standard PBR keeps sun specular, HDRI reflection (with Fresnel), fog and tone mapping; only shape and tint are custom.
-  const mat = new MeshStandardMaterial({ roughness: 0.2, metalness: 0 });
+  // Standard PBR keeps sun specular, HDRI reflection with Fresnel (stronger towards the horizon), fog and tone mapping.
+  const mat = new MeshStandardMaterial({ roughness: 0.14, metalness: 0 });
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>\n${gerstner}`)
+      .replace("#include <common>", `#include <common>\n${vertexPars}`)
       .replace(
         "#include <beginnormal_vertex>",
-        "vec3 gP, gN;\ngerstner(position.xz, gP, gN);\nvec3 objectNormal = gN;",
+        /* glsl */ `vec2 p0 = position.xz + uCenter;
+        vec3 gP, gN; float gJ;
+        gerstner(p0, gridSpacing(p0), 0.0, gP, gN, gJ);
+        vP0 = p0;
+        vec3 objectNormal = gN;`,
       )
       .replace("#include <begin_vertex>", "vec3 transformed = gP;\nvWorld = gP;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\n${color}`)
+      .replace("#include <common>", `#include <common>\n${fragmentPars}`)
       .replace(
         "#include <normal_fragment_maps>",
         /* glsl */ `#include <normal_fragment_maps>
-        // The ship never moves horizontally, so a fixed ellipse inside its waterline keeps water out of the hold.
-        float hull = dot(vWorld.xz / uHull.yx, vWorld.xz / uHull.yx);
-        if (hull < 1.0) discard;
-        float near = 1.0 - smoothstep(25.0, 180.0, length(vViewPosition));
-        normal = normalize(normal + mat3(viewMatrix) * ripples(vWorld.xz) * near);
+        // Per-pixel surface from the same waves: no facets between vertices, and band-limited to the pixel footprint.
+        float footprint = max(length(fwidth(vP0)), 1e-4);
+        vec3 sP, sN; float sJ;
+        gerstner(vP0, gridSpacing(vP0), footprint, sP, sN, sJ);
+        float kept;
+        vec2 slope = rippleSlope(vP0, footprint, kept);
+        vec3 worldNormal = normalize(sN - vec3(slope.x, 0.0, slope.y));
+        normal = normalize(mat3(viewMatrix) * worldNormal);
+        // Specular anti-aliasing: detail filtered out of the normal becomes roughness, so the far glint softens, not sparkles.
+        roughnessFactor = mix(0.42, roughnessFactor, kept);
 
         // Body: sapphire, darker in troughs. Turquoise only on high crests the sun shines through towards the camera.
-        vec3 viewDir = normalize(cameraPosition - vWorld);
-        float trough = smoothstep(0.4, -0.7, vWorld.y);
+        vec3 viewDir = normalize(cameraPosition - sP);
+        float trough = smoothstep(0.4, -0.7, sP.y);
         float backlit = pow(max(dot(-viewDir.xz, uSunDir.xz) * 0.5 + 0.5, 0.0), 3.0);
-        float thinCrest = smoothstep(0.35, 1.0, vWorld.y) * backlit;
+        float thinCrest = smoothstep(0.35, 1.0, sP.y) * backlit;
         diffuseColor.rgb = mix(uDeep * mix(1.0, 0.55, trough), uShallow, thinCrest * 0.7);
 
-        // Foam: whitecaps where crests are squeezed, and white water lapping the hull, both broken up by noise.
-        float n = foamNoise(vWorld.xz);
-        float streak = vnoise(vWorld.xz * vec2(2.6, 0.9) + uTime * 0.1);
-        // Close to the camera a whitecap is a large blotch; keep only a faint streak there.
+        // The ship never moves horizontally, so a fixed ellipse inside its waterline keeps water out of the hold.
+        float hull = dot(vWorld.xz / uHull.yx, vWorld.xz / uHull.yx);
+
+        // Foam: whitecaps where crests are squeezed and white water lapping the hull, as soft-edged noise streaks.
         float camDist = length(vViewPosition);
-        float whitecap = smoothstep(0.79, 0.66, vJacobian) * smoothstep(0.45, 0.75, n * 0.6 + streak * 0.4)
-          * mix(0.15, 1.0, smoothstep(45.0, 150.0, camDist));
-        // The hull's real waterline sits at ellipse value ≈ 1.3 (stern) to 1.55 (sides); the band hugs it.
-        float hullBand = smoothstep(1.9, 1.3, hull) * smoothstep(0.3, 0.65, n + 0.25 * sin(uTime * 1.3 + vWorld.z));
+        // Edge softness from the pixel footprint (fbm changes by ~1 per 0.5 m), so foam is never sharper than a pixel.
+        // Not fwidth(): the noise below only runs where foam can appear, and derivatives are undefined inside branches.
+        float edge = 0.12 + min(2.0 * footprint, 0.15);
+        float whitecap = 0.0;
+        if (sJ < 0.92) {
+          float field = fbm(vP0 + vec2(0.04, 0.0) * uTime, footprint) * 0.6
+            + fbm(vP0 * vec2(2.4, 0.8) - vec2(0.0, 0.08) * uTime, footprint) * 0.4;
+          // Close to the camera a whitecap is a large blotch; keep only a faint streak there.
+          whitecap = smoothstep(0.92, 0.76, sJ) * smoothstep(0.5 - edge, 0.5 + edge, field)
+            * mix(0.15, 1.0, smoothstep(45.0, 150.0, camDist))
+            * mix(1.0, 0.35, smoothstep(250.0, 800.0, camDist)); // far caps are sub-pixel: keep coverage, not glare
+        }
+        // The hull's real waterline sits at ellipse value ≈ 1.3 (stern) to 1.55 (sides). White water hugs it as streaks
+        // stretched along the hull, with a ragged outer reach, rather than one solid band.
+        float hullBand = 0.0;
+        if (hull < 2.1) {
+          float lapN = fbm(vP0 * vec2(1.3, 0.4) + vec2(0.0, 0.25) * uTime, footprint);
+          hullBand = smoothstep(1.5 + 0.6 * lapN, 1.25, hull)
+            * smoothstep(0.2 - edge, 0.44 + edge, lapN + 0.12 * sin(uTime * 1.3 + vP0.y * 0.7));
+        }
         float foam = clamp(max(whitecap, hullBand), 0.0, 1.0);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.95, 0.97), foam);
-        roughnessFactor = mix(roughnessFactor, 0.9, foam);`,
+        roughnessFactor = mix(roughnessFactor, 0.9, foam);
+        // After every derivative (fwidth) above: they are undefined once a fragment may have discarded.
+        if (hull < 1.0) discard;`,
       );
   };
   return { mat, uniforms };
@@ -151,9 +216,11 @@ export function Ocean() {
   const { oceanSegments, waves } = PROFILES[quality];
   const geometry = useMemo(() => oceanGeometry(oceanSegments), [oceanSegments]);
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock, camera }) => {
     uniforms.uTime.value = clock.elapsedTime;
     uniforms.uWaveCount.value = waves;
+    uniforms.uSegments.value = oceanSegments;
+    uniforms.uCenter.value.set(camera.position.x, camera.position.z);
   });
 
   return <mesh geometry={geometry} material={mat} frustumCulled={false} />;
