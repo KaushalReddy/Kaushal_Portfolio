@@ -17,7 +17,7 @@ export function Controls() {
   const name = useExp((s) => s.state.name);
   const dispatch = useExp((s) => s.dispatch);
   const button =
-    "rounded-full border border-white/50 bg-white/30 px-5 py-2.5 text-sm font-medium text-[#0b2a45] backdrop-blur-md transition hover:bg-white/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b2a45]";
+    "rounded-full border border-white/70 bg-white/75 px-5 py-2.5 text-sm font-semibold text-[#0b2a45] shadow-sm backdrop-blur-md transition hover:bg-white/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b2a45]";
 
   return (
     <div data-exp-state={name} className="fixed inset-x-0 bottom-8 z-10 flex justify-center gap-3 px-4">

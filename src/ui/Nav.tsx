@@ -14,7 +14,7 @@ const STATIONS: [Station, string][] = [
 ];
 
 export const iconButton =
-  "inline-flex size-11 items-center justify-center rounded-full border border-white/50 bg-white/30 text-[#0b2a45] backdrop-blur-md transition hover:bg-white/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b2a45]";
+  "inline-flex size-11 items-center justify-center rounded-full border border-white/70 bg-white/75 text-[#0b2a45] shadow-sm backdrop-blur-md transition hover:bg-white/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b2a45]";
 const item =
   "flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-medium text-[#0b2a45] hover:bg-[#0b2a45]/10 focus-visible:outline-2 focus-visible:outline-[#0b2a45]";
 
