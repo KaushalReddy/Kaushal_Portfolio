@@ -7,7 +7,7 @@ import gsap from "gsap";
 import type { Group } from "three";
 import { audio } from "@/audio/audio";
 import { Director } from "@/experience/director";
-import { PROFILES } from "@/experience/quality";
+import { PROFILES, pinnedQuality } from "@/experience/quality";
 import { ARRIVAL_CAMERA } from "@/experience/sequences/enteringHelm";
 import { useExp } from "@/experience/store";
 import { watchTabVisibility } from "@/experience/visibility";
@@ -55,9 +55,11 @@ export default function Experience() {
               dpr={PROFILES[quality].dpr}
               frameloop={paused ? "never" : "always"}
               shadows={PROFILES[quality].shadows}
-              camera={{ near: 0.5, far: 5000, position: ARRIVAL_CAMERA.position.toArray() }}
+              camera={{ near: 0.5, far: 50000, position: ARRIVAL_CAMERA.position.toArray() }}
             >
-              <PerformanceMonitor onDecline={() => useExp.getState().setQuality("adaptive")} />
+              {!pinnedQuality() && (
+                <PerformanceMonitor onDecline={() => useExp.getState().setQuality("adaptive")} />
+              )}
               <Suspense fallback={null}>
                 <Environment />
                 <Ocean />

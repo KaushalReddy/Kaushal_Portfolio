@@ -1,8 +1,16 @@
 import { heightAt } from "../ocean/waves";
 
-// Ship-local metres (bow +z, port +x): probes for pitch (bow/stern) and roll (port/starboard).
-const HALF_LENGTH = 13;
-const HALF_BEAM = 3.6;
+/** Hull sample points (ship-local metres, bow +z, port +x), symmetric so the plane fit below needs no matrix solve. */
+export const PROBES: readonly [number, number][] = [
+  [0, 13],
+  [0, -13],
+  [3.6, 7],
+  [-3.6, 7],
+  [3.6, -7],
+  [-3.6, -7],
+  [3.6, 0],
+  [-3.6, 0],
+];
 /** Sinks the model so the waterline sits at the hull's paint line. */
 export const DRAFT = 1.8;
 /** Damping rate towards the target pose: higher follows the water more tightly. */
@@ -10,15 +18,30 @@ export const INERTIA = 1.6;
 // A 9 m beam resists rolling more than the local surface slope implies; halving keeps a calm-sea roll under ~5°.
 const ROLL_RESPONSE = 0.5;
 
-/** Pose the hull settles towards at time t; Ship.tsx damps towards it to give the hull inertia. */
-export function targetPose(t: number, waves: number) {
-  const bow = heightAt(0, HALF_LENGTH, t, waves);
-  const stern = heightAt(0, -HALF_LENGTH, t, waves);
-  const port = heightAt(HALF_BEAM, 0, t, waves);
-  const starboard = heightAt(-HALF_BEAM, 0, t, waves);
+const SUM_XX = PROBES.reduce((s, [x]) => s + x * x, 0);
+const SUM_ZZ = PROBES.reduce((s, [, z]) => s + z * z, 0);
+
+/** Pose from water heights at PROBES: least-squares plane h = a + b·x + c·z (Σx = Σz = Σxz = 0 by symmetry). */
+export function poseFromHeights(h: ArrayLike<number>) {
+  let a = 0;
+  let b = 0;
+  let c = 0;
+  PROBES.forEach(([x, z], i) => {
+    a += h[i] / PROBES.length;
+    b += (x * h[i]) / SUM_XX;
+    c += (z * h[i]) / SUM_ZZ;
+  });
   return {
-    y: (bow + stern + port + starboard) / 4 - DRAFT,
-    pitch: Math.atan2(stern - bow, 2 * HALF_LENGTH), // rotation.x: positive dips the bow
-    roll: ROLL_RESPONSE * Math.atan2(port - starboard, 2 * HALF_BEAM), // rotation.z: positive lifts port
+    y: a - DRAFT,
+    pitch: -Math.atan(c), // rotation.x: positive dips the bow
+    roll: ROLL_RESPONSE * Math.atan(b), // rotation.z: positive lifts port
   };
+}
+
+const heights = new Float64Array(PROBES.length);
+
+/** Pose the hull settles towards at time t on the Gerstner sea; Ship.tsx damps towards it to give the hull inertia. */
+export function targetPose(t: number, waves: number) {
+  PROBES.forEach(([x, z], i) => (heights[i] = heightAt(x, z, t, waves)));
+  return poseFromHeights(heights);
 }

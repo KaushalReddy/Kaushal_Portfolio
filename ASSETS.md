@@ -56,6 +56,8 @@ Compass: `optimize --compress false --texture-compress false` → `resize --widt
 
 Used only for side-by-side realism checks; kept in `assets-src/reference/` (gitignored).
 
-| File                                 | Source                                                                                                                               | Author       | Licence |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | ------------ | ------- |
-| assets-src/reference/foamy-ocean.jpg | [Wikimedia Commons: Foamy ocean (Unsplash)](<https://commons.wikimedia.org/wiki/File:Foamy_ocean_(Unsplash).jpg>), 1920 px thumbnail | Alice Mourou | CC0     |
+| File                                         | Source                                                                                                                                     | Author          | Licence |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------- | ------- |
+| assets-src/reference/foamy-ocean.jpg         | [Wikimedia Commons: Foamy ocean (Unsplash)](<https://commons.wikimedia.org/wiki/File:Foamy_ocean_(Unsplash).jpg>), 1920 px thumbnail       | Alice Mourou    | CC0     |
+| assets-src/reference/blue-ocean-rippling.jpg | [Wikimedia Commons: Blue ocean rippling (Unsplash)](<https://commons.wikimedia.org/wiki/File:Blue_ocean_rippling_(Unsplash).jpg>), 1920 px | Tim Marshall    | CC0     |
+| assets-src/reference/endless-blue-waters.jpg | [Wikimedia Commons: Endless Blue Waters (Unsplash)](<https://commons.wikimedia.org/wiki/File:Endless_Blue_Waters_(Unsplash).jpg>), 1920 px | Kupono Kuwamura | CC0     |

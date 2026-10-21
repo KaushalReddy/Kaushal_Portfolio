@@ -37,7 +37,9 @@ const fragmentShader = /* glsl */ `
   void main() {
     vec3 d = uRot * normalize(vDir);
     float el = asin(clamp(d.y, -1.0, 1.0));
-    vec2 uv = vec2(atan(d.z, d.x) / 6.28318530718 + 0.5, clamp((el - uRange.x) / (uRange.y - uRange.x), 0.0, 1.0));
+    // Below 0.6° the dome shows the photo's horizon row, the colour the far sea dissolves into: no seam between them.
+    float elS = max(el, radians(0.6));
+    vec2 uv = vec2(atan(d.z, d.x) / 6.28318530718 + 0.5, clamp((elS - uRange.x) / (uRange.y - uRange.x), 0.0, 1.0));
     vec3 col = texture2D(uBand, uv).rgb;
     // Above the band: its own top row, fading into the measured top colour so the zenith has no seam or pinch.
     col = mix(col, uZenith, smoothstep(uRange.y, uRange.y + 0.45, el));

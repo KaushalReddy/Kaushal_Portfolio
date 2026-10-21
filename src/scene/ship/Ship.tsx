@@ -5,7 +5,9 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { MathUtils, Matrix4, type Group, type Mesh, type MeshStandardMaterial } from "three";
 import { PROFILES } from "@/experience/quality";
 import { useExp } from "@/experience/store";
-import { DRAFT, INERTIA, targetPose } from "./buoyancy";
+import { measureHull } from "../ocean/hull";
+import { oceanSim } from "../ocean/fft";
+import { DRAFT, INERTIA, poseFromHeights, targetPose } from "./buoyancy";
 import { useTexture } from "@react-three/drei";
 import { DECK_DETAIL, addDeckDetail, prepareDetailTexture } from "./deckDetail";
 import { useShipGLTF } from "./gltf";
@@ -45,13 +47,18 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
       mat.roughness = 0.85;
       mat.color.setRGB(...SAIL_TINT);
     });
+    measureHull(scene, DRAFT); // the waterline profile the ocean uses for the hull edge
   }, [scene, maxAnisotropy, detail]);
 
   // Rides the same Gerstner surface the ocean shader draws (same clock, same wave count).
   useFrame(({ clock }, dt) => {
     const g = hull.current;
     if (!g) return;
-    const pose = targetPose(clock.elapsedTime, PROFILES[useExp.getState().quality].waves);
+    // FFT sea: heights read back from the GPU (1–2 frames old, smoothed by the damping below); else the Gerstner sea.
+    const sim = oceanSim.current;
+    const pose = sim?.ready
+      ? poseFromHeights(sim.heights)
+      : targetPose(clock.elapsedTime, PROFILES[useExp.getState().quality].waves);
     const step = Math.min(dt, 0.1); // no lurch after a stalled frame
     g.position.y = MathUtils.damp(g.position.y, pose.y, INERTIA, step);
     g.rotation.x = MathUtils.damp(g.rotation.x, pose.pitch, INERTIA, step);
