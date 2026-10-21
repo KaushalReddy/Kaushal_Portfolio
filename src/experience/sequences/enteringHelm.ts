@@ -3,17 +3,17 @@ import { CubicBezierCurve3, MathUtils, Vector3, type Object3D } from "three";
 import type { Cue } from "@/audio/audio";
 import { rig } from "@/scene/CameraRig";
 
-// Framings in world coordinates of the ship at rest (bow +z; the helm hub stands at rest-world ≈ (0, 4.67, -9.4)).
+// Framings in world coordinates of the ship at rest (bow +z; the helm hub stands at rest-world ≈ (0, 4.79, -8.6)).
 export const ARRIVAL_CAMERA = { position: new Vector3(22, 12, -48), target: new Vector3(0, 11, -6), fov: 45 };
 /**
- * First person at the helm: eye 1.65 m above the quarterdeck, 1.3 m behind the hub on the centreline (the double helm's
- * near wheel is then ~1.0 m away), looking towards the bow pitched 6° down; with a 67° FOV the horizon sits ≈ 42% from
- * the top and the near rim top ≈ 55%.
+ * First person at the helm: eye 1.65 m above the quarterdeck, 2.2 m behind the hub on the centreline (as far back as the
+ * mizzen mast, 0.5 m behind the eye, allows), pitched 12° down with a 55° FOV so the whole wheel and its brass hub are
+ * in frame without wide-angle stretching at the edges.
  */
 export const HELM_CAMERA = {
-  position: new Vector3(0, 5.41, -10.7),
-  target: new Vector3(0, 5.41 - 10 * Math.tan((6 * Math.PI) / 180), -0.7),
-  fov: 67,
+  position: new Vector3(0, 5.41, -10.8),
+  target: new Vector3(0, 5.41 - 10 * Math.tan((12 * Math.PI) / 180), -0.8),
+  fov: 55,
 };
 /** Phase 2's scroll reveal ends here (helm → mast); nothing glides to it yet. */
 export const MAST_CAMERA = { position: new Vector3(9, 11, -11), target: new Vector3(0, 16, -2.5) };

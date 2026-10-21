@@ -20,7 +20,7 @@ import { CanvasBoundary } from "./CanvasBoundary";
 import { Environment } from "./environment/Environment";
 import { Ocean } from "./ocean/Ocean";
 import { DevOverlay, Governor, WarmUp } from "./Performance";
-import { COMPASS_URL, HELM_URL } from "./ship/Helm";
+import { COMPASS_URL, HELM_URL, LANTERN_URL } from "./ship/Helm";
 import { SHIP_URL, Ship } from "./ship/Ship";
 
 export default function Experience() {
@@ -42,7 +42,8 @@ export default function Experience() {
 
   // A failed load stays cached by the loader; drop it so Retry fetches again.
   useEffect(() => {
-    if (name === "error") for (const url of [SHIP_URL, HELM_URL, COMPASS_URL]) useGLTF.clear(url);
+    if (name === "error")
+      for (const url of [SHIP_URL, HELM_URL, COMPASS_URL, LANTERN_URL]) useGLTF.clear(url);
     if (name === "error") setWarm(false); // eslint-disable-line react-hooks/set-state-in-effect -- reset for Retry
   }, [name]);
 
@@ -53,7 +54,10 @@ export default function Experience() {
       {name === "error" ? (
         <ErrorScreen />
       ) : (
-        <div className="fixed inset-0">
+        // At the helm: mild contrast and a subtle vignette (CSS: no GPU post pass; see the Phase 1 report on AO cost).
+        <div
+          className={`fixed inset-0 transition-[filter] duration-1000 ${name === "intro" ? "contrast-[1.06] saturate-[1.04]" : ""}`}
+        >
           <CanvasBoundary>
             <Canvas
               dpr={profile.dpr}
@@ -74,6 +78,10 @@ export default function Experience() {
           </CanvasBoundary>
         </div>
       )}
+      <div
+        aria-hidden
+        className={`pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(20,12,4,0.32)_100%)] transition-opacity duration-1000 ${name === "intro" ? "opacity-100" : "opacity-0"}`}
+      />
       <Nav />
       <Controls />
       {process.env.NODE_ENV !== "production" && <DevOverlay />}
