@@ -1,15 +1,14 @@
 "use client";
 
-import { Suspense, useEffect, useRef } from "react";
-import { PerformanceMonitor, useGLTF } from "@react-three/drei";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useGLTF } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import gsap from "gsap";
 import type { Group } from "three";
 import { audio } from "@/audio/audio";
 import { Director } from "@/experience/director";
-import { PROFILES, pinnedQuality } from "@/experience/quality";
 import { ARRIVAL_CAMERA } from "@/experience/sequences/enteringHelm";
-import { useExp } from "@/experience/store";
+import { profileOf, useExp } from "@/experience/store";
 import { watchTabVisibility } from "@/experience/visibility";
 import { hasWebGL2 } from "@/lib/webgl";
 import { Controls } from "@/ui/Controls";
@@ -20,13 +19,17 @@ import { CameraRig } from "./CameraRig";
 import { CanvasBoundary } from "./CanvasBoundary";
 import { Environment } from "./environment/Environment";
 import { Ocean } from "./ocean/Ocean";
+import { DevOverlay, Governor, WarmUp } from "./Performance";
 import { COMPASS_URL, HELM_URL } from "./ship/Helm";
 import { SHIP_URL, Ship } from "./ship/Ship";
 
 export default function Experience() {
   const wheel = useRef<Group>(null);
   const name = useExp((s) => s.state.name);
-  const quality = useExp((s) => s.quality);
+  const profile = useExp((s) => profileOf(s));
+  // Arrival waits for shader warm-up (WarmUp), so the governor never sees compile hitches.
+  const [warm, setWarm] = useState(false);
+  const onWarm = useCallback(() => setWarm(true), []);
   const paused = useExp((s) => s.paused);
 
   useEffect(() => {
@@ -40,6 +43,7 @@ export default function Experience() {
   // A failed load stays cached by the loader; drop it so Retry fetches again.
   useEffect(() => {
     if (name === "error") for (const url of [SHIP_URL, HELM_URL, COMPASS_URL]) useGLTF.clear(url);
+    if (name === "error") setWarm(false); // eslint-disable-line react-hooks/set-state-in-effect -- reset for Retry
   }, [name]);
 
   if (name === "fallback") return <Fallback />;
@@ -52,20 +56,19 @@ export default function Experience() {
         <div className="fixed inset-0">
           <CanvasBoundary>
             <Canvas
-              dpr={PROFILES[quality].dpr}
+              dpr={profile.dpr}
               frameloop={paused ? "never" : "always"}
-              shadows={PROFILES[quality].shadows}
+              shadows={profile.shadows}
               camera={{ near: 0.5, far: 50000, position: ARRIVAL_CAMERA.position.toArray() }}
             >
-              {!pinnedQuality() && (
-                <PerformanceMonitor onDecline={() => useExp.getState().setQuality("adaptive")} />
-              )}
+              <Governor />
               <Suspense fallback={null}>
                 <Environment />
                 <Ocean />
                 <Ship wheelRef={wheel} />
                 <CameraRig />
-                <Director wheel={wheel} />
+                <WarmUp onReady={onWarm} />
+                {warm && <Director wheel={wheel} />}
               </Suspense>
             </Canvas>
           </CanvasBoundary>
@@ -73,6 +76,7 @@ export default function Experience() {
       )}
       <Nav />
       <Controls />
+      {process.env.NODE_ENV !== "production" && <DevOverlay />}
     </>
   );
 }

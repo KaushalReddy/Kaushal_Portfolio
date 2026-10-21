@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { initialState, transition, type ExpEvent, type ExpState } from "./machine";
-import { detectQuality, type Quality } from "./quality";
+import { HIGH, STEPS, detectStep, type Profile } from "./quality";
 
 type ExpStore = {
   state: ExpState;
@@ -8,10 +8,11 @@ type ExpStore = {
   // Flags outside the machine (docs/PLAN.md).
   muted: boolean;
   paused: boolean;
-  quality: Quality;
+  /** Index into the quality ladder (quality.ts STEPS); 0 = high. */
+  step: number;
   setMuted: (muted: boolean) => void;
   setPaused: (paused: boolean) => void;
-  setQuality: (quality: Quality) => void;
+  setStep: (step: number) => void;
 };
 
 // Read with useExp(selector) in React; read with useExp.getState() inside useFrame to avoid re-renders.
@@ -24,8 +25,11 @@ export const useExp = create<ExpStore>()((set, get) => ({
   muted: false,
   paused: false,
   // Detected up front so the first scene render already loads the right assets (server render: "high", never used).
-  quality: typeof window === "undefined" ? "high" : detectQuality(),
+  step: typeof window === "undefined" ? HIGH : detectStep(),
   setMuted: (muted) => set({ muted }),
   setPaused: (paused) => set({ paused }),
-  setQuality: (quality) => set({ quality }),
+  setStep: (step) => set({ step }),
 }));
+
+/** The active quality profile (read in useFrame via useExp.getState()). */
+export const profileOf = (s: { step: number }): Profile => STEPS[s.step];

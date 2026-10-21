@@ -1,15 +1,14 @@
 "use client";
 
 import { Environment as Hdri } from "@react-three/drei";
-import { PROFILES } from "@/experience/quality";
-import { useExp } from "@/experience/store";
+import { profileOf, useExp } from "@/experience/store";
 import { SkyBackdrop } from "./SkyBackdrop";
 import { HORIZON_FOG, SKY_HDR, SKY_YAW, SUN } from "./sky";
 
 export { SUN };
 
 export function Environment() {
-  const shadows = useExp((s) => PROFILES[s.quality].shadows);
+  const shadows = useExp((s) => profileOf(s).shadows);
   return (
     <>
       <SkyBackdrop />

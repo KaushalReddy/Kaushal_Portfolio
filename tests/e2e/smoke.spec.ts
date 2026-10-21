@@ -83,3 +83,31 @@ test("lite credits the CC-BY helm model", async ({ page }) => {
   );
   await expect(credits.getByRole("link", { name: "CC BY 4.0" })).toBeVisible();
 });
+
+test("Begin Voyage text meets WCAG AA contrast against its own background (worst case: black scene behind)", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const button = page.getByRole("button", { name: "Begin Voyage" });
+  // Resolve the computed colours (Tailwind 4 emits oklab) by painting them, background over black, on a canvas.
+  const [fg, bg] = await button.evaluate((el) => {
+    const s = getComputedStyle(el);
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    const px = (fill: string) => {
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, 1, 1);
+      ctx.fillStyle = fill;
+      ctx.fillRect(0, 0, 1, 1);
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3));
+    };
+    return [px(s.color), px(s.backgroundColor)];
+  });
+  const lum = (c: number[]) =>
+    c
+      .map((v) => v / 255)
+      .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const L1 = lum(bg);
+  const L2 = lum(fg);
+  expect((Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05)).toBeGreaterThanOrEqual(4.5);
+});

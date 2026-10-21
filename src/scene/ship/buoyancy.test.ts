@@ -1,6 +1,6 @@
 import { MathUtils } from "three";
 import { expect, test } from "vitest";
-import { PROFILES } from "@/experience/quality";
+import { STEPS } from "@/experience/quality";
 import { heightAt } from "../ocean/waves";
 import { fftHeightAt } from "../ocean/spectrum";
 import { INERTIA, PROBES, poseFromHeights } from "./buoyancy";
@@ -35,10 +35,10 @@ function sweep(sea: Sea, seconds: number, dt: number, lag: number) {
   return minFreeboard;
 }
 
-test.each(Object.entries(PROFILES))(
-  "Gerstner sea, %s profile: deck stays dry and the keel stays wet",
-  (_, profile) => {
-    const minFreeboard = sweep((x, z, t) => heightAt(x, z, t, profile.waves), 120, 1 / 30, 0);
+test.each([...new Set(STEPS.map((s) => s.waves))])(
+  "Gerstner sea, %i displaced waves: deck stays dry and the keel stays wet",
+  (waves) => {
+    const minFreeboard = sweep((x, z, t) => heightAt(x, z, t, waves), 120, 1 / 30, 0);
     process.stderr.write(`\nGerstner sea: min freeboard ${minFreeboard.toFixed(2)} m\n`);
     expect(minFreeboard).toBeGreaterThan(0);
   },

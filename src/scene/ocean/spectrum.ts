@@ -2,7 +2,7 @@
 // validation). Conventions: field(x) = Σ_k F(k)·e^{+i k·x}; texel n ↔ wave index m = n < N/2 ? n : n − N;
 // choppy displacement D = +i·(k/|k|)·h (towards crests), so the Jacobian drops below 1 at crests (foam).
 
-import { WIND_DEG } from "./waves";
+import { WIND_DEG, swellHeight } from "./waves";
 
 export const FFT_SIZE = 128; // 256 measured ~8–15 ms per frame on the reference Mac; 128 keeps all band edges resolvable
 /** Tile sizes (m): incommensurate so their repeats never line up; coarse to fine. */
@@ -171,7 +171,7 @@ export function fftDisplacement(x0: number, z0: number, t: number, out = { x: 0,
 }
 
 const tmp = { x: 0, y: 0, z: 0 };
-/** Water height at world (x, z) on the FFT sea: invert the horizontal displacement first (same as the GPU probe pass). */
+/** Water height at world (x, z) on the FFT sea plus the swell: invert the choppy displacement first (as the GPU probe pass does). */
 export function fftHeightAt(x: number, z: number, t: number) {
   let x0 = x;
   let z0 = z;
@@ -180,7 +180,7 @@ export function fftHeightAt(x: number, z: number, t: number) {
     x0 = x - tmp.x;
     z0 = z - tmp.z;
   }
-  return fftDisplacement(x0, z0, t, tmp).y;
+  return fftDisplacement(x0, z0, t, tmp).y + swellHeight(x, z, t);
 }
 
 /**

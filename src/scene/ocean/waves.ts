@@ -83,6 +83,21 @@ function buildWaves(): Wave[] {
 }
 
 export const WAVES: readonly Wave[] = buildWaves();
+
+/**
+ * Gentle long-period swell on top of either sea (FFT or Gerstner): one linear wave from a distant storm, at an angle to
+ * the local wind sea. Shared by both shaders (uniforms) and all buoyancy paths, so the ship's slow bob matches it.
+ */
+export const SWELL = (() => {
+  const wavelength = 72;
+  const angle = ((WIND_DEG - 35) * Math.PI) / 180;
+  const k = (2 * Math.PI) / wavelength;
+  return { dirX: Math.cos(angle), dirZ: Math.sin(angle), k, amp: 0.2, omega: Math.sqrt(G * k) }; // period ≈ 6.8 s
+})();
+
+export function swellHeight(x: number, z: number, t: number) {
+  return SWELL.amp * Math.sin(SWELL.k * (SWELL.dirX * x + SWELL.dirZ * z) - SWELL.omega * t);
+}
 export const MAX_WAVES = WAVE_COUNT;
 
 /** Displaced surface point for the undisplaced grid point (x0, z0), using the first `count` waves. Mirrors the shader. */
@@ -98,6 +113,7 @@ export function displace(x0: number, z0: number, t: number, count: number, out =
     out.z += w.q * w.amp * w.dirZ * c;
     out.y += w.amp * Math.sin(th);
   }
+  out.y += swellHeight(x0, z0, t);
   return out;
 }
 

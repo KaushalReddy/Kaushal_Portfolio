@@ -23,27 +23,28 @@ import {
 import { PROBES } from "../ship/buoyancy";
 import { CASCADES, CHOPPINESS, FFT_CASCADES, FFT_SIZE } from "./spectrum";
 
-// GPU Tessendorf ocean (WebGL2). All cascades share one N × 3N float atlas so a single draw does each FFT stage;
+/** Bound in place of a dropped cascade: zero displacement, foam, slope and slope². */
+export const ZERO_TEXTURE = new DataTexture(new Float32Array(4), 1, 1, RGBAFormat, FloatType);
+ZERO_TEXTURE.needsUpdate = true;
+
+// GPU Tessendorf ocean (WebGL2). All cascades share one N × CN float atlas so a single draw does each FFT stage;
 // each cascade then gets its own mipmapped half-float outputs (displacement + foam, slopes + slope²) for shading.
 
-const N = FFT_SIZE;
-const C = CASCADES.length;
-const STAGES = Math.log2(N);
 const FOAM_SECONDS = 3; // whitecap persistence (e-folding time)
 
-const head = /* glsl */ `
+const head = (N: number) => /* glsl */ `
   precision highp float;
   precision highp int;
   #define N ${N}
 `;
-const vertexShader = /* glsl */ `
-  ${head}
+const vertexShader = (N: number) => /* glsl */ `
+  ${head(N)}
   in vec3 position;
   void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }
 `;
 
-const spectrumShader = /* glsl */ `
-  ${head}
+const spectrumShader = (N: number) => /* glsl */ `
+  ${head(N)}
   uniform sampler2D uH0;
   uniform float uTime;
   uniform vec3 uSizes;
@@ -76,8 +77,8 @@ const spectrumShader = /* glsl */ `
 `;
 
 // One Stockham radix-2 inverse stage, index math identical to stockhamPass() in spectrum.ts (unit-tested).
-const butterflyShader = /* glsl */ `
-  ${head}
+const butterflyShader = (N: number) => /* glsl */ `
+  ${head(N)}
   uniform sampler2D uIn0;
   uniform sampler2D uIn1;
   uniform int uSize;
@@ -101,8 +102,8 @@ const butterflyShader = /* glsl */ `
   }
 `;
 
-const finalShader = /* glsl */ `
-  ${head}
+const finalShader = (N: number) => /* glsl */ `
+  ${head(N)}
   uniform sampler2D uIn0;
   uniform sampler2D uIn1;
   uniform sampler2D uPrevDisp;
@@ -130,8 +131,8 @@ const finalShader = /* glsl */ `
 `;
 
 // Water heights under the hull probes, packed into RGBA8 so the async readback works on every WebGL2 device.
-const probeShader = /* glsl */ `
-  ${head}
+const probeShader = (N: number) => /* glsl */ `
+  ${head(N)}
   uniform sampler2D uDisp0;
   uniform sampler2D uDisp1;
   uniform sampler2D uDisp2;
@@ -154,6 +155,23 @@ const probeShader = /* glsl */ `
 
 const decode = (b: Uint8Array, i: number) =>
   (b[i] / 255 + b[i + 1] / 65025 + b[i + 2] / 16581375 + b[i + 3] / 4228250625) * 16 - 8;
+
+/** Cascade `c`'s h0 on an N×N grid: the |m| < N/2 wave indices of the 128² spectrum (identical waves). */
+function spectrumSubset(c: number, N: number) {
+  const full = FFT_CASCADES[c].h0;
+  if (N === FFT_SIZE) return full;
+  const out = new Float32Array(N * N * 4);
+  const idx = (n: number, size: number) => (n < size / 2 ? n : n - size);
+  const wrap = (m: number) => (m + FFT_SIZE) % FFT_SIZE;
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      // The Nyquist row/column has no −k partner inside the smaller grid: leave it zero so fields stay real.
+      if (y === N / 2 || x === N / 2) continue;
+      const src = (wrap(idx(y, N)) * FFT_SIZE + wrap(idx(x, N))) * 4;
+      out.set(full.subarray(src, src + 4), (y * N + x) * 4);
+    }
+  return out;
+}
 
 export class OceanFFT {
   /** Float colour buffers are required for the FFT; without them the ocean keeps the Gerstner path. */
@@ -182,7 +200,21 @@ export class OceanFFT {
   private final: RawShaderMaterial;
   private probe: RawShaderMaterial;
 
-  constructor(anisotropy: number) {
+  readonly size: number;
+  readonly cascades: number;
+  private stages: number;
+
+  /**
+   * @param size grid per cascade: 128 (the full spectrum) or 64 (same waves minus each tile's shortest, so stepping
+   *   down changes the sea's detail, not its shape)
+   * @param cascades 3, or 2 (the finest 6.9 m tile dropped)
+   */
+  constructor(anisotropy: number, size: number = FFT_SIZE, cascades: number = CASCADES.length) {
+    const N = size;
+    const C = cascades;
+    this.size = N;
+    this.cascades = C;
+    this.stages = Math.log2(N);
     const geo = new BufferGeometry();
     geo.setAttribute("position", new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.quad = new Mesh(geo);
@@ -190,7 +222,7 @@ export class OceanFFT {
     this.scene.add(this.quad);
 
     const data = new Float32Array(N * N * C * 4);
-    FFT_CASCADES.forEach((c, i) => data.set(c.h0, i * N * N * 4));
+    for (let c = 0; c < C; c++) data.set(spectrumSubset(c, N), c * N * N * 4);
     this.h0 = new DataTexture(data, N, N * C, RGBAFormat, FloatType);
     this.h0.needsUpdate = true;
 
@@ -216,31 +248,31 @@ export class OceanFFT {
         anisotropy,
         depthBuffer: false,
       });
-    this.outputs = CASCADES.map(() => [output(), output()]);
+    this.outputs = Array.from({ length: C }, () => [output(), output()]);
     this.probes = new WebGLRenderTarget(PROBES.length, 1, { depthBuffer: false });
 
     const sizes = new Vector3(...CASCADES);
     const material = (fragmentShader: string, uniforms: Record<string, { value: unknown }>) =>
       new RawShaderMaterial({
         glslVersion: GLSL3,
-        vertexShader,
+        vertexShader: vertexShader(N),
         fragmentShader,
         uniforms,
         depthTest: false,
         depthWrite: false,
       });
-    this.spectrum = material(spectrumShader, {
+    this.spectrum = material(spectrumShader(N), {
       uH0: { value: this.h0 },
       uTime: { value: 0 },
       uSizes: { value: sizes },
     });
-    this.butterfly = material(butterflyShader, {
+    this.butterfly = material(butterflyShader(N), {
       uIn0: { value: null },
       uIn1: { value: null },
       uSize: { value: 2 },
       uVertical: { value: false },
     });
-    this.final = material(finalShader, {
+    this.final = material(finalShader(N), {
       uIn0: { value: null },
       uIn1: { value: null },
       uPrevDisp: { value: null },
@@ -249,7 +281,7 @@ export class OceanFFT {
       uFoamKeep: { value: 1 },
       uFoamGain: { value: 3 },
     });
-    this.probe = material(probeShader, {
+    this.probe = material(probeShader(N), {
       uDisp0: { value: null },
       uDisp1: { value: null },
       uDisp2: { value: null },
@@ -260,11 +292,11 @@ export class OceanFFT {
 
   /** Displacement (xyz) + foam (w) textures, one per cascade, for this frame. */
   get displacement(): Texture[] {
-    return this.outputs.map((o) => o[this.current].textures[0]);
+    return CASCADES.map((_, c) => this.outputs[c]?.[this.current].textures[0] ?? ZERO_TEXTURE);
   }
   /** Slope (xy) + slope² (zw) textures, one per cascade: mip filtering yields the slope variance for roughness. */
   get slopes(): Texture[] {
-    return this.outputs.map((o) => o[this.current].textures[1]);
+    return CASCADES.map((_, c) => this.outputs[c]?.[this.current].textures[1] ?? ZERO_TEXTURE);
   }
 
   private pass(renderer: WebGLRenderer, material: RawShaderMaterial, target: WebGLRenderTarget) {
@@ -282,7 +314,7 @@ export class OceanFFT {
     this.pass(renderer, this.spectrum, this.atlas[0]);
     let src = 0;
     for (const vertical of [false, true])
-      for (let stage = 0; stage < STAGES; stage++) {
+      for (let stage = 0; stage < this.stages; stage++) {
         const u = this.butterfly.uniforms;
         u.uIn0.value = this.atlas[src].textures[0];
         u.uIn1.value = this.atlas[src].textures[1];

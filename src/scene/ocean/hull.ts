@@ -1,9 +1,21 @@
-import { DataTexture, FloatType, Matrix4, RedFormat, Vector3, type Object3D, type Mesh } from "three";
+import {
+  DataTexture,
+  FloatType,
+  Matrix4,
+  RedFormat,
+  Vector2,
+  Vector3,
+  type Object3D,
+  type Mesh,
+} from "three";
 
 // Half-beam of the hull at the waterline as a function of ship-local z, sampled into a small float texture.
 // The ocean uses it for the hold mask, the waterline foam line, contact darkening and the reflection hint.
 export const HULL_SAMPLES = 128;
 export const HULL_Z: [number, number] = [-19, 21];
+
+/** Ship-local z of the hull's first and last measured waterline points (stern, bow). */
+export const hullExtent = new Vector2(-13, 13);
 
 export const hullProfile = new DataTexture(
   new Float32Array(HULL_SAMPLES),
@@ -53,5 +65,7 @@ export function measureHull(root: Object3D, waterline: number, band = 0.35) {
     }
   (hullProfile.image.data as Float32Array).set(data);
   hullProfile.needsUpdate = true;
+  const binZ = (i: number) => HULL_Z[0] + ((i + 0.5) / HULL_SAMPLES) * (HULL_Z[1] - HULL_Z[0]);
+  hullExtent.set(binZ(measured[0]), binZ(measured.at(-1)!));
   return true;
 }

@@ -1,4 +1,4 @@
-import { heightAt } from "../ocean/waves";
+import { heightAt, swellHeight } from "../ocean/waves";
 
 /** Hull sample points (ship-local metres, bow +z, port +x), symmetric so the plane fit below needs no matrix solve. */
 export const PROBES: readonly [number, number][] = [
@@ -44,4 +44,12 @@ const heights = new Float64Array(PROBES.length);
 export function targetPose(t: number, waves: number) {
   PROBES.forEach(([x, z], i) => (heights[i] = heightAt(x, z, t, waves)));
   return poseFromHeights(heights);
+}
+
+const withSwell = new Float64Array(PROBES.length);
+
+/** Pose from GPU FFT heights at PROBES (read back at `t`, which excludes the swell): adds the shared swell. */
+export function poseFromFFT(heights: ArrayLike<number>, t: number) {
+  PROBES.forEach(([x, z], i) => (withSwell[i] = heights[i] + swellHeight(x, z, t)));
+  return poseFromHeights(withSwell);
 }

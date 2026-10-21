@@ -15,7 +15,7 @@ import {
   ShaderMaterial,
   Vector2,
 } from "three";
-import { useExp } from "@/experience/store";
+import { profileOf, useExp } from "@/experience/store";
 import { BAND_DEG, SKY_BAND, SKY_YAW, ZENITH_FILL } from "./sky";
 
 // Static photographed sky: the sharp LDR band (horizon to 45°) on a dome, sampled with the same rotation as the HDR environment.
@@ -43,6 +43,9 @@ const fragmentShader = /* glsl */ `
     vec3 col = texture2D(uBand, uv).rgb;
     // Above the band: its own top row, fading into the measured top colour so the zenith has no seam or pinch.
     col = mix(col, uZenith, smoothstep(uRange.y, uRange.y + 0.45, el));
+    // Just above the horizon the photo eases into its own horizon row (the colour the sea dissolves into): a soft band.
+    vec3 hrow = texture2D(uBand, vec2(uv.x, (radians(0.6) - uRange.x) / (uRange.y - uRange.x))).rgb;
+    col = mix(hrow, col, smoothstep(radians(0.6), radians(1.8), el));
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
@@ -50,9 +53,9 @@ const fragmentShader = /* glsl */ `
 
 export function SkyBackdrop() {
   const maxTexture = useThree((s) => s.gl.capabilities.maxTextureSize);
-  // Chosen once: a later PerformanceMonitor downgrade must not re-suspend the scene to swap the backdrop.
+  // Chosen once: a later quality step must not re-suspend the scene to swap the backdrop.
   const [url] = useState(() =>
-    useExp.getState().quality === "high" && maxTexture >= 8192 ? SKY_BAND.high : SKY_BAND.adaptive,
+    profileOf(useExp.getState()).sharpSky && maxTexture >= 8192 ? SKY_BAND.high : SKY_BAND.adaptive,
   );
   const band = useTexture(url, (t) => {
     t.colorSpace = SRGBColorSpace;
