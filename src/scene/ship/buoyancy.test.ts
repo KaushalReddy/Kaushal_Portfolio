@@ -42,6 +42,7 @@ test.each([...new Set(STEPS.map((s) => s.waves))])(
     process.stderr.write(`\nGerstner sea: min freeboard ${minFreeboard.toFixed(2)} m\n`);
     expect(minFreeboard).toBeGreaterThan(0);
   },
+  15_000, // ~0.5 s alone; the default 5 s was exceeded once beside the FFT sweep in a loaded full run
 );
 
 test("FFT sea (GPU heights up to 0.4 s late: measured 0.17–0.32 s with the 30 Hz sim and readback every 4th frame): deck stays dry and the keel stays wet", () => {

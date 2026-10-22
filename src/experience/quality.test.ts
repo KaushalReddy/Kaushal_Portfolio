@@ -66,28 +66,36 @@ test("the switch to the Gerstner ocean waits while the caller holds model switch
   expect(g.step).toBe(ADAPTIVE);
 });
 
-test("at rest, quality recovers except for turning shadows back on, which waits for camera movement", () => {
-  const g = new QualityGovernor(ADAPTIVE, 0);
-  let t = GOVERNOR.settleSeconds;
-  // Healthy frames at rest climb back up through the shadow-free steps (each step change re-settles first)...
-  for (let i = 0; i < 200; i++) g.sample(60, t++, true, false); // the caller holds model switches at rest
-  const firstShadowless = STEPS.findIndex((s) => !s.shadows);
-  expect(g.step).toBe(firstShadowless);
-  // ...but the step that turns shadows back on is only taken while the camera moves.
-  for (let i = 0; i < GOVERNOR.inclineSamples; i++) g.sample(60, t++, false, true);
-  expect(STEPS[g.step].shadows).toBe(true);
+test("shadows are on at every step of the ladder (only their resolution and redraw rate drop)", () => {
+  for (const step of STEPS) expect([4096, 2048, 1024]).toContain(step.shadowMap);
+  expect(STEPS[HIGH].shadowMap).toBe(4096);
+  expect(STEPS[HIGH].shadowEveryOther).toBe(false);
+});
+
+test("no step changes while a cinematic plays, nor for a few seconds after it ends", () => {
+  for (const [start, fps] of [
+    [HIGH, 20], // would decline
+    [ADAPTIVE, 60], // would recover
+  ] as const) {
+    const g = new QualityGovernor(start, 0);
+    let t = GOVERNOR.settleSeconds;
+    for (let i = 0; i < 60; i++) expect(g.sample(fps, t++, false, true)).toBe(start); // a minute-long cinematic
+    for (let i = 0; i < GOVERNOR.cinematicDeferSeconds; i++) expect(g.sample(fps, t++)).toBe(start);
+    // Afterwards the governor reacts as usual.
+    for (let i = 0; i < 20; i++) g.sample(fps, t++);
+    expect(g.step).not.toBe(start);
+  }
 });
 
 test("an upgrade that fails long after it was made still backs off, and a step that keeps failing is dropped", () => {
   // The soak-test pattern: step 1 holds for a minute, then dips below the decline threshold; step 2 is always healthy.
-  // The camera moves for the first 10 s of each 75 s cycle (upgrades are only allowed then).
   const g = new QualityGovernor(HIGH + 2, 0);
   const changes: number[] = [];
   let last = g.step;
   for (let t = GOVERNOR.settleSeconds; t < GOVERNOR.settleSeconds + 75 * 20; t++) {
     const phase = (t - GOVERNOR.settleSeconds) % 75;
     const fps = g.step >= HIGH + 2 ? 60 : phase < 10 ? 60 : phase < 70 ? 50 : 38;
-    g.sample(fps, t, false, phase < 10);
+    g.sample(fps, t);
     if (g.step !== last) changes.push((last = g.step));
   }
   // Without the fix this flips 1 ↔ 2 every cycle (~40 changes); now step 1 is retried at most maxFailures times.

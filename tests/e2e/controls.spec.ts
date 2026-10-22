@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
+// ?step=1 pins the high profile's sea with its 2048 shadow map: the 4096 map of step 0 renders too slowly on the
+// software GL these tests run on (scene load alone neared the 60 s timeout).
+
 // ?test exposes the controllers as window.__helm (see scene/Interaction.tsx); read-only.
 const read = <T = number>(page: Page, expr: string) => page.evaluate(`window.__helm.${expr}`) as Promise<T>;
 const state = (page: Page) => page.locator("[data-exp-state]");
@@ -39,7 +42,7 @@ async function drag(page: Page, from: [number, number], to: [number, number]) {
 test("arrival: drag orbits all the way round the ship under a grab cursor, and the glide starts from there", async ({
   page,
 }) => {
-  await page.goto("/?test=fast");
+  await page.goto("/?test=fast&step=1");
   await expect(state(page)).toHaveAttribute("data-exp-state", "arrival");
   await expect(page.locator("canvas")).toHaveCSS("cursor", "grab");
   await drag(page, [400, 160], [250, 120]);
@@ -52,7 +55,7 @@ test("arrival: drag orbits all the way round the ship under a grab cursor, and t
 test("helm: a drag on the wheel spins it (and never orbits); the mouse looks around elsewhere", async ({
   page,
 }) => {
-  await page.goto("/?test=fast");
+  await page.goto("/?test=fast&step=1");
   await toHelm(page);
   const hub = await read<{ x: number; y: number; radius: number }>(page, "wheelOnScreen()");
   const r = hub.radius * 0.7;
@@ -75,7 +78,7 @@ test("helm: a drag on the wheel spins it (and never orbits); the mouse looks aro
 });
 
 test("the wheel's DOM mirror turns it with the arrow keys", async ({ page }) => {
-  await page.goto("/?test=fast");
+  await page.goto("/?test=fast&step=1");
   await toHelm(page);
   const mirror = page.getByRole("button", { name: "Turn the wheel" });
   await mirror.focus();
@@ -90,7 +93,7 @@ test.describe("reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
 
   test("orbit stops on release, there is no look-around and the wheel has no momentum", async ({ page }) => {
-    await page.goto("/?test=fast");
+    await page.goto("/?test=fast&step=1");
     await expect(state(page)).toHaveAttribute("data-exp-state", "arrival");
     await drag(page, [400, 160], [300, 160]);
     const released = await read(page, "orbit().az");
@@ -118,8 +121,8 @@ test.describe("touch", () => {
 
   test("a drag that starts on the wheel spins it; any other drag looks around", async ({ page }) => {
     // Touch devices default to the adaptive sea, whose roll swings the wheel across the slow software-GL frames
-    // between reading its position and touching it; the high profile's calmer sea keeps the target still.
-    await page.goto("/?test=fast&quality=high");
+    // between reading its position and touching it; step 1's calmer FFT sea keeps the target still.
+    await page.goto("/?test=fast&step=1");
     await toHelm(page);
     const cdp = await page.context().newCDPSession(page);
     const touch = async (points: [number, number][]) => {

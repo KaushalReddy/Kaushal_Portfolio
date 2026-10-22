@@ -76,7 +76,7 @@ export default function Experience() {
             <Canvas
               dpr={profile.dpr}
               frameloop={paused ? "never" : "always"}
-              shadows={profile.shadows}
+              shadows
               camera={CAMERA}
             >
               <Governor />

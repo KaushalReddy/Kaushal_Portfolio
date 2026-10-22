@@ -9,6 +9,7 @@ import { oceanSim } from "../ocean/fft";
 import { DRAFT, INERTIA, poseFromFFT, targetPose } from "./buoyancy";
 import { useTexture } from "@react-three/drei";
 import { DECK_DETAIL, addDeckDetail, prepareDetailTexture } from "./deckDetail";
+import { DECK_MATERIAL, addDissolve } from "./dissolve";
 import { useShipGLTF } from "./gltf";
 import { HELM_BASE, Helm } from "./Helm";
 import { loadHelmTextures, swapHelmTextures, updateFades } from "./hiTextures";
@@ -51,6 +52,12 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
     });
     measureHull(scene, DRAFT); // the waterline profile the ocean uses for the hull edge
     if (!scene.getObjectByName("Brace")) scene.add(...smoothBraces(scene));
+    // Everything but the deck planks dissolves round the camera during the glide (dissolve.ts).
+    hull.current?.traverse((o) => {
+      const mesh = o as Mesh;
+      if (mesh.isMesh && (mesh.material as MeshStandardMaterial).name !== DECK_MATERIAL)
+        addDissolve(mesh.material as MeshStandardMaterial);
+    });
   }, [scene, maxAnisotropy, detail]);
 
   // 4K deck and bulwark maps stream in once the glide starts; arrival never waits for them.

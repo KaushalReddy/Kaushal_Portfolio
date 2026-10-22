@@ -1,9 +1,12 @@
 import { expect, test } from "@playwright/test";
 
+// ?step=1 pins the high profile's sea with its 2048 shadow map: the 4096 map of step 0 renders too slowly on the
+// software GL these tests run on (scene load alone neared the 60 s timeout).
+
 test("arrival shows only the ship and Begin Voyage, which glides to the helm and rests there", async ({
   page,
 }) => {
-  await page.goto("/?test=fast");
+  await page.goto("/?test=fast&step=1");
   // The name is kept for screen readers, search and the tab title, but not shown.
   await expect(page.getByRole("heading", { level: 1, name: "Kaushal Reddy" })).toBeAttached();
   await expect(page).toHaveTitle(/Kaushal Reddy/);
@@ -16,7 +19,7 @@ test("arrival shows only the ship and Begin Voyage, which glides to the helm and
 });
 
 test("skip completes the cinematic immediately", async ({ page }) => {
-  await page.goto("/"); // normal speed
+  await page.goto("/?step=1"); // normal speed
   await page.getByRole("button", { name: "Begin Voyage" }).click();
   await page.getByRole("button", { name: "Skip" }).click();
   await expect(page.locator("[data-exp-state]")).toHaveAttribute("data-exp-state", "intro");
@@ -29,7 +32,7 @@ test("lite page renders without 3D", async ({ page }) => {
 });
 
 test("the collapsed menu is keyboard accessible and jumps to a station", async ({ page }) => {
-  await page.goto("/?test=fast");
+  await page.goto("/?test=fast&step=1");
   const state = page.locator("[data-exp-state]");
   await expect(state).toHaveAttribute("data-exp-state", "arrival");
   const menu = page.getByRole("button", { name: "Menu" });
@@ -45,7 +48,7 @@ test("the collapsed menu is keyboard accessible and jumps to a station", async (
 });
 
 test("mute persists across reloads", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?step=1");
   const mute = page.getByRole("button", { name: "Mute sound" });
   await expect(mute).toHaveAttribute("aria-pressed", "false");
   await mute.click();
@@ -56,7 +59,7 @@ test("mute persists across reloads", async ({ page }) => {
 
 test("a failed scene load offers Retry and the text version, and Retry recovers", async ({ page }) => {
   await page.route("**/models/ship-pinnace.glb", (route) => route.abort());
-  await page.goto("/");
+  await page.goto("/?step=1");
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(page.getByRole("link", { name: "View the text version" })).toHaveAttribute("href", "/lite");
   await page.unroute("**/models/ship-pinnace.glb");
@@ -87,7 +90,7 @@ test("lite credits the CC-BY helm model", async ({ page }) => {
 test("Begin Voyage text meets WCAG AA contrast against its own background (worst case: black scene behind)", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/?step=1");
   const button = page.getByRole("button", { name: "Begin Voyage" });
   // Resolve the computed colours (Tailwind 4 emits oklab) by painting them, background over black, on a canvas.
   const [fg, bg] = await button.evaluate((el) => {
@@ -122,7 +125,7 @@ test("loading screen is in the server HTML, shows progress, then gets out of the
     await new Promise((r) => setTimeout(r, 1500));
     await route.continue();
   });
-  await page.goto("/");
+  await page.goto("/?step=1");
   const bar = page.getByRole("progressbar", { name: "Loading the 3D voyage" });
   await expect(bar).toBeVisible();
   await expect(page.locator("[data-exp-state]")).toHaveAttribute("data-exp-state", "arrival", {

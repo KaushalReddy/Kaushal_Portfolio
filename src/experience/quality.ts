@@ -1,12 +1,15 @@
 // Quality ladder (provisional, see docs/PLAN.md performance table) and the governor that walks it.
-// Steps degrade one cost at a time, keeping the same sea for as long as possible: resolution first, then shadows, then
-// FFT detail, and only as the last resort the Gerstner ocean (which matches the FFT look, see ocean/detail.ts).
+// Steps degrade one cost at a time, keeping the same sea for as long as possible: resolution first, then shadow
+// resolution, then FFT detail, and only as the last resort the Gerstner ocean (which matches the FFT look, see
+// ocean/detail.ts). Shadows are on at every step: switching them off recompiles every material and makes them vanish.
 
 export type OceanModel = "fft" | "gerstner";
 
 export type Profile = {
   dpr: [number, number];
-  shadows: boolean;
+  /** Shadow map resolution (whole-ship frustum), and whether it is redrawn only every other frame. */
+  shadowMap: 4096 | 2048 | 1024;
+  shadowEveryOther: boolean;
   ocean: OceanModel;
   /** FFT grid per cascade (subset of the 128² spectrum: same waves minus the shortest per tile). */
   fftSize: 128 | 64;
@@ -21,16 +24,18 @@ export type Profile = {
 
 const base = { waves: 16, oceanSegments: 384, fftSize: 128, fftCascades: 3, sharpSky: true } as const;
 
+const cheapShadows = { shadowMap: 1024, shadowEveryOther: true } as const;
+
 export const STEPS: readonly Profile[] = [
-  { ...base, dpr: [1, 2], shadows: true, ocean: "fft" },
-  { ...base, dpr: [1, 1.5], shadows: true, ocean: "fft" },
-  { ...base, dpr: [1, 1.5], shadows: false, ocean: "fft" },
-  { ...base, dpr: [1, 1.5], shadows: false, ocean: "fft", fftSize: 64 },
-  { ...base, dpr: [1, 1.25], shadows: false, ocean: "fft", fftSize: 64, fftCascades: 2 },
+  { ...base, dpr: [1, 2], shadowMap: 4096, shadowEveryOther: false, ocean: "fft" },
+  { ...base, dpr: [1, 1.5], shadowMap: 2048, shadowEveryOther: false, ocean: "fft" },
+  { ...base, ...cheapShadows, dpr: [1, 1.5], ocean: "fft" },
+  { ...base, ...cheapShadows, dpr: [1, 1.5], ocean: "fft", fftSize: 64 },
+  { ...base, ...cheapShadows, dpr: [1, 1.25], ocean: "fft", fftSize: 64, fftCascades: 2 },
   {
     ...base,
+    ...cheapShadows,
     dpr: [1, 1.25],
-    shadows: false,
     ocean: "gerstner",
     waves: 10,
     oceanSegments: 256,
@@ -39,7 +44,14 @@ export const STEPS: readonly Profile[] = [
 ];
 export const HIGH = 0;
 export const ADAPTIVE = STEPS.length - 1;
-export const STEP_NAMES = ["high", "dpr 1.5", "no shadows", "fft 64²", "fft 2 tiles", "gerstner (adaptive)"];
+export const STEP_NAMES = [
+  "high",
+  "dpr 1.5",
+  "cheap shadows",
+  "fft 64²",
+  "fft 2 tiles",
+  "gerstner (adaptive)",
+];
 
 /** `?quality=high|adaptive` or `?step=0…5` pins a step (tests, screenshots, profiling); the governor then stays off. */
 export function pinnedStep(): number | null {
@@ -73,14 +85,15 @@ export const GOVERNOR = {
   retrySeconds: 60,
   /** A step that fails this many times after being upgraded into is never upgraded into again this session. */
   maxFailures: 2,
+  /** No step changes while a cinematic plays, nor this long after it ends (its frames are not a fair sample). */
+  cinematicDeferSeconds: 3,
 };
 
 /**
  * Hysteresis frame-rate governor. Feed it one fps sample per second via `sample()`; it returns the step to use.
  * Pure (no timers, no DOM) so it is unit-tested. `holdModelSwitch` lets the caller defer a downgrade to the
- * Gerstner ocean until the camera is moving. `moving` is false while the camera rests: turning shadows back on recompiles every
- * material, a visible hitch that read as the page refreshing, so that one upgrade waits for camera movement.
- * Other upgrades (DPR, FFT detail, the cross-faded ocean swap) may recover at rest.
+ * Gerstner ocean. `cinematic` is true while a cinematic plays (the Begin Voyage glide, travel, later reveals): nothing
+ * changes then or for `cinematicDeferSeconds` after, so the picture never shifts mid-shot.
  */
 export class QualityGovernor {
   step: number;
@@ -106,7 +119,12 @@ export class QualityGovernor {
     this.low = this.high = 0;
   }
 
-  sample(fps: number, now: number, holdModelSwitch = false, moving = true): number {
+  sample(fps: number, now: number, holdModelSwitch = false, cinematic = false): number {
+    if (cinematic) {
+      this.quietUntil = Math.max(this.quietUntil, now + GOVERNOR.cinematicDeferSeconds);
+      this.low = this.high = 0;
+      return this.step;
+    }
     if (now < this.quietUntil) return this.step;
     this.low = fps < GOVERNOR.declineFps ? this.low + 1 : 0;
     this.high = fps > GOVERNOR.inclineFps ? this.high + 1 : 0;
@@ -127,7 +145,6 @@ export class QualityGovernor {
     if (this.high >= GOVERNOR.inclineSamples && this.step > this.ceiling && now >= this.retryAfter) {
       const next = this.step - 1;
       // The ocean-model swap is cross-faded with precompiled shaders, so recovering to the FFT sea needs no hold.
-      if (!moving && STEPS[next].shadows && !STEPS[this.step].shadows) return this.step;
       return this.change(next, now, true);
     }
     return this.step;

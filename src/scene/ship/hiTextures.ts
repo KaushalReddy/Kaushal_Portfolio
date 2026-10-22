@@ -6,6 +6,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from "three";
+import { DECK_MATERIAL, addDissolve } from "./dissolve";
 import { ktx2For } from "./gltf";
 
 // Poly Haven Ship Pinnace 4K maps for the two materials seen up close at the helm (deck planks, bulwark inner faces).
@@ -57,6 +58,7 @@ export function swapHelmTextures(
     old.transparent = true;
     old.depthWrite = false;
     old.depthFunc = LessEqualDepth;
+    if (mat.name !== DECK_MATERIAL) addDissolve(old); // a clone does not carry the patch
     const overlay = new Mesh(mesh.geometry, old);
     overlay.renderOrder = 1;
     mesh.add(overlay);
