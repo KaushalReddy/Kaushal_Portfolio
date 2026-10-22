@@ -120,6 +120,7 @@ test.describe("touch", () => {
   test.use({ hasTouch: true });
 
   test("a drag that starts on the wheel spins it; any other drag looks around", async ({ page }) => {
+    test.slow(); // every CDP touch event waits for a frame, seconds each on software GL: it neared the 120 s timeout
     // Touch devices default to the adaptive sea, whose roll swings the wheel across the slow software-GL frames
     // between reading its position and touching it; step 1's calmer FFT sea keeps the target still.
     await page.goto("/?test=fast&step=1");
