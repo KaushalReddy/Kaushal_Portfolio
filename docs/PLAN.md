@@ -8,8 +8,9 @@ Approved plan (original + revision + revised opening, 2026-10-20), condensed. Th
 |---|---|
 | 0: Greybox prototype | ✅ Done (`main`, efefe4a). Vercel deploy and reference-site review still open. |
 | 0.5: Hardening (Vitest, GSAP run lifecycle, typed content) | ✅ Done (merged to `main`). KTX2 proof deferred to Phase 1. |
-| 1: Ship and ocean foundation | On branch `phase-1`. Glide to the helm, pixelation-free ocean, first-person helm (real helm model, compass stands, deck detail) committed, awaiting owner review. |
-| 2–7 | Not started |
+| 1: Ship and ocean foundation | ✅ Done (merged to `main`, 2026-10-22). Glide to the helm, FFT ocean with quality ladder, first-person helm. |
+| 2: Helm, intro and sail reveal | On branch `phase-2`. 2a/2b (orbit, look-around, wheel turning) in progress; intro panel and 2c not started. |
+| 3–7 | Not started |
 
 ## Working rules
 
