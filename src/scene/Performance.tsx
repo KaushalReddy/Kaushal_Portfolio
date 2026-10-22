@@ -35,7 +35,15 @@ export function WarmUp({ onReady }: { onReady: () => void }) {
   return null;
 }
 
-const MOVING = new Set(["enteringHelm", "travelling"]);
+/** States that play a cinematic: the governor changes nothing during them (and shortly after). */
+const CINEMATIC = new Set([
+  "enteringHelm",
+  "travelling",
+  "sailReveal",
+  "departing",
+  "docking",
+  "contactApproach",
+]);
 /** A sustained drop this long while the camera is still eventually switches the ocean model anyway (cross-faded). */
 const MAX_HOLD_SECONDS = 20;
 
@@ -66,13 +74,11 @@ export function Governor() {
     perfStats.fps = fps;
     Object.assign(w, { frames: 0, start: now });
     w.lowSince = fps < 45 ? (w.lowSince < 0 ? now : w.lowSince) : -1;
-    // Prefer changing the ocean model while the camera moves (the Begin Voyage glide); never hold forever.
-    const moving = MOVING.has(store.state.name);
-    const hold = !moving && (w.lowSince < 0 || now - w.lowSince < MAX_HOLD_SECONDS);
+    // The ocean model switches only after a sustained drop; never hold forever.
+    const hold = w.lowSince < 0 || now - w.lowSince < MAX_HOLD_SECONDS;
     g.step = store.step; // a pinned/externally set step stays authoritative
     if (pinnedStep() !== null) return; // measured for the overlay, but a pinned step never changes
-    // Turning shadows back on waits for camera movement: at rest its recompile hitch looks like the page refreshing.
-    const next = g.sample(fps, now, hold, moving);
+    const next = g.sample(fps, now, hold, CINEMATIC.has(store.state.name));
     if (next !== store.step) store.setStep(next);
   });
   return null;

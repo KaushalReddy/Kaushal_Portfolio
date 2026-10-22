@@ -17,8 +17,10 @@ import { Fallback } from "@/ui/Fallback";
 import { Nav } from "@/ui/Nav";
 import { CameraRig } from "./CameraRig";
 import { CanvasBoundary } from "./CanvasBoundary";
+import { Birds } from "./environment/Birds";
 import { Environment } from "./environment/Environment";
 import { Ocean } from "./ocean/Ocean";
+import { Interaction } from "./Interaction";
 import { DevOverlay, Governor, WarmUp } from "./Performance";
 import { COMPASS_URL, HELM_URL, LANTERN_URL } from "./ship/Helm";
 import { SHIP_URL, Ship } from "./ship/Ship";
@@ -29,6 +31,9 @@ function LoadReporter() {
   useEffect(() => useExp.getState().setLoadProgress(progress), [progress]);
   return null;
 }
+
+// A constant: R3F rebuilds the default camera whenever this prop changes, and an inline object changes every render.
+const CAMERA = { near: 0.5, far: 50000, position: ARRIVAL_CAMERA.position.toArray() };
 
 export default function Experience() {
   const wheel = useRef<Group>(null);
@@ -42,6 +47,7 @@ export default function Experience() {
   useEffect(() => {
     if (!hasWebGL2()) return useExp.getState().dispatch({ type: "NO_WEBGL" });
     audio.load();
+    audio.startAmbience(); // sea and gulls from the start (audible from the first interaction: browser autoplay rules)
     // ?test=fast runs every timeline 50× faster for end-to-end tests.
     if (new URLSearchParams(location.search).get("test") === "fast") gsap.globalTimeline.timeScale(50);
     return watchTabVisibility();
@@ -70,14 +76,16 @@ export default function Experience() {
             <Canvas
               dpr={profile.dpr}
               frameloop={paused ? "never" : "always"}
-              shadows={profile.shadows}
-              camera={{ near: 0.5, far: 50000, position: ARRIVAL_CAMERA.position.toArray() }}
+              shadows
+              camera={CAMERA}
             >
               <Governor />
               <Suspense fallback={null}>
                 <Environment />
+                <Birds />
                 <Ocean />
                 <Ship wheelRef={wheel} />
+                <Interaction wheel={wheel} />
                 <CameraRig />
                 <WarmUp onReady={onWarm} />
                 {warm && <Director wheel={wheel} />}

@@ -6,6 +6,8 @@ export default defineConfig({
   // Arrival also waits for every shader to precompile (WarmUp), slow on software WebGL.
   expect: { timeout: 60_000 },
   timeout: 120_000,
+  // One page at a time: two software-WebGL pages in parallel starve each other past the timeouts.
+  workers: 1,
   use: { baseURL: "http://localhost:3100" },
   webServer: {
     command: "npm run build && npm run start -- -p 3100",
