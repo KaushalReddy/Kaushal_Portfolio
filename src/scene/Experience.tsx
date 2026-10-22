@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { useGLTF } from "@react-three/drei";
+import { useGLTF, useProgress } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import gsap from "gsap";
 import type { Group } from "three";
@@ -22,6 +22,13 @@ import { Ocean } from "./ocean/Ocean";
 import { DevOverlay, Governor, WarmUp } from "./Performance";
 import { COMPASS_URL, HELM_URL, LANTERN_URL } from "./ship/Helm";
 import { SHIP_URL, Ship } from "./ship/Ship";
+
+/** Feeds three's loading-manager progress (models, textures, sky) to the loading screen. */
+function LoadReporter() {
+  const progress = useProgress((s) => s.progress);
+  useEffect(() => useExp.getState().setLoadProgress(progress), [progress]);
+  return null;
+}
 
 export default function Experience() {
   const wheel = useRef<Group>(null);
@@ -51,6 +58,7 @@ export default function Experience() {
 
   return (
     <>
+      <LoadReporter />
       {name === "error" ? (
         <ErrorScreen />
       ) : (

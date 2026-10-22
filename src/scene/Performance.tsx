@@ -67,10 +67,12 @@ export function Governor() {
     Object.assign(w, { frames: 0, start: now });
     w.lowSince = fps < 45 ? (w.lowSince < 0 ? now : w.lowSince) : -1;
     // Prefer changing the ocean model while the camera moves (the Begin Voyage glide); never hold forever.
-    const hold = !MOVING.has(store.state.name) && (w.lowSince < 0 || now - w.lowSince < MAX_HOLD_SECONDS);
+    const moving = MOVING.has(store.state.name);
+    const hold = !moving && (w.lowSince < 0 || now - w.lowSince < MAX_HOLD_SECONDS);
     g.step = store.step; // a pinned/externally set step stays authoritative
     if (pinnedStep() !== null) return; // measured for the overlay, but a pinned step never changes
-    const next = g.sample(fps, now, hold);
+    // Turning shadows back on waits for camera movement: at rest its recompile hitch looks like the page refreshing.
+    const next = g.sample(fps, now, hold, moving);
     if (next !== store.step) store.setStep(next);
   });
   return null;

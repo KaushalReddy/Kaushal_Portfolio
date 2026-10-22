@@ -69,14 +69,18 @@ export const GOVERNOR = {
   /** fps above this for `inclineSamples` consecutive samples steps back up one level. */
   inclineFps: 56,
   inclineSamples: 8,
-  /** After an upgrade that has to be undone, wait this long (doubling each time) before trying again. */
-  retrySeconds: 20,
+  /** After an upgrade that has to be undone (however long it held), wait this long (doubling each time) to retry. */
+  retrySeconds: 60,
+  /** A step that fails this many times after being upgraded into is never upgraded into again this session. */
+  maxFailures: 2,
 };
 
 /**
  * Hysteresis frame-rate governor. Feed it one fps sample per second via `sample()`; it returns the step to use.
- * Pure (no timers, no DOM) so it is unit-tested; `holdModelSwitch` lets the caller defer a change of ocean model
- * until the camera is moving (the Begin Voyage glide).
+ * Pure (no timers, no DOM) so it is unit-tested. `holdModelSwitch` lets the caller defer a downgrade to the
+ * Gerstner ocean until the camera is moving. `moving` is false while the camera rests: turning shadows back on recompiles every
+ * material, a visible hitch that read as the page refreshing, so that one upgrade waits for camera movement.
+ * Other upgrades (DPR, FFT detail, the cross-faded ocean swap) may recover at rest.
  */
 export class QualityGovernor {
   step: number;
@@ -85,7 +89,11 @@ export class QualityGovernor {
   private high = 0;
   private retryAfter = 0;
   private backoff = GOVERNOR.retrySeconds;
-  private lastUpgradeAt = -Infinity;
+  /** The current step was reached by an upgrade (so a decline from it is a failed upgrade). */
+  private upgradedInto = false;
+  private failures = new Map<number, number>();
+  /** Lowest step index (best quality) still allowed; raised when a step keeps failing. */
+  private ceiling = HIGH;
 
   constructor(start: number, now: number) {
     this.step = start;
@@ -98,7 +106,7 @@ export class QualityGovernor {
     this.low = this.high = 0;
   }
 
-  sample(fps: number, now: number, holdModelSwitch = false): number {
+  sample(fps: number, now: number, holdModelSwitch = false, moving = true): number {
     if (now < this.quietUntil) return this.step;
     this.low = fps < GOVERNOR.declineFps ? this.low + 1 : 0;
     this.high = fps > GOVERNOR.inclineFps ? this.high + 1 : 0;
@@ -106,24 +114,28 @@ export class QualityGovernor {
     if (this.low >= GOVERNOR.declineSamples && this.step < ADAPTIVE) {
       const next = this.step + 1;
       if (holdModelSwitch && STEPS[next].ocean !== STEPS[this.step].ocean) return this.step;
-      // A drop soon after an upgrade means that upgrade did not hold: back off before trying it again.
-      if (now - this.lastUpgradeAt < GOVERNOR.settleSeconds + GOVERNOR.declineSamples + 2) {
+      if (this.upgradedInto) {
+        // The upgrade into this step did not hold: back off (doubling), and stop retrying a step that keeps failing.
+        const failed = (this.failures.get(this.step) ?? 0) + 1;
+        this.failures.set(this.step, failed);
+        if (failed >= GOVERNOR.maxFailures) this.ceiling = Math.max(this.ceiling, next);
         this.retryAfter = now + this.backoff;
         this.backoff *= 2;
       }
-      return this.change(next, now);
+      return this.change(next, now, false);
     }
-    if (this.high >= GOVERNOR.inclineSamples && this.step > HIGH && now >= this.retryAfter) {
+    if (this.high >= GOVERNOR.inclineSamples && this.step > this.ceiling && now >= this.retryAfter) {
       const next = this.step - 1;
-      if (holdModelSwitch && STEPS[next].ocean !== STEPS[this.step].ocean) return this.step;
-      this.lastUpgradeAt = now;
-      return this.change(next, now);
+      // The ocean-model swap is cross-faded with precompiled shaders, so recovering to the FFT sea needs no hold.
+      if (!moving && STEPS[next].shadows && !STEPS[this.step].shadows) return this.step;
+      return this.change(next, now, true);
     }
     return this.step;
   }
 
-  private change(step: number, now: number) {
+  private change(step: number, now: number, upgrade: boolean) {
     this.step = step;
+    this.upgradedInto = upgrade;
     this.settle(now);
     return step;
   }

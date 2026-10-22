@@ -13,6 +13,9 @@ type ExpStore = {
   setMuted: (muted: boolean) => void;
   setPaused: (paused: boolean) => void;
   setStep: (step: number) => void;
+  /** Asset download progress 0–100 for the loading screen; null until the 3D bundle reports. Never goes backwards. */
+  loadProgress: number | null;
+  setLoadProgress: (progress: number) => void;
 };
 
 // Read with useExp(selector) in React; read with useExp.getState() inside useFrame to avoid re-renders.
@@ -29,6 +32,9 @@ export const useExp = create<ExpStore>()((set, get) => ({
   setMuted: (muted) => set({ muted }),
   setPaused: (paused) => set({ paused }),
   setStep: (step) => set({ step }),
+  loadProgress: null,
+  // The loader's total grows as files are discovered, so its raw percentage can dip; the bar must not.
+  setLoadProgress: (progress) => set((s) => ({ loadProgress: Math.max(s.loadProgress ?? 0, progress) })),
 }));
 
 /** The active quality profile (read in useFrame via useExp.getState()). */
