@@ -1,14 +1,17 @@
 import gsap from "gsap";
-import { Object3D } from "three";
+import { Object3D, Vector3 } from "three";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { audio } from "@/audio/audio";
 import { rig } from "@/scene/CameraRig";
+import { orbit, orbitAround } from "@/scene/controls";
 import { skipSequence, startDirector } from "./director";
-import { HELM_CAMERA } from "./sequences/enteringHelm";
+import { ARRIVAL_CAMERA, HELM_CAMERA } from "./sequences/enteringHelm";
 import { initialState, type ExpEvent } from "./machine";
 import { useExp } from "./store";
 
-vi.mock("@/audio/audio", () => ({ audio: { play: vi.fn(), stopAll: vi.fn() } }));
+vi.mock("@/audio/audio", () => ({
+  audio: { play: vi.fn(), stopAll: vi.fn() },
+}));
 
 const wheel = new Object3D();
 let stop: () => void;
@@ -120,4 +123,20 @@ test("nav stub: travelling completes once and lands on the station", () => {
   timeline().progress(1);
   expect(state()).toBe("contact");
   expect(seqDone().filter((e) => e.seq === "travelling")).toHaveLength(1);
+});
+
+test("the glide starts from the visitor's orbit pose without a jump", () => {
+  send({ type: "RESTART" });
+  orbit.grab();
+  orbit.drag(400, -120, 1 / 60, 900);
+  orbit.step(1 / 60, true);
+  const live = orbitAround(ARRIVAL_CAMERA.position, orbit.az, orbit.el, new Vector3());
+  expect(live.distanceTo(ARRIVAL_CAMERA.position)).toBeGreaterThan(10); // really orbited
+  send({ type: "BEGIN_VOYAGE" });
+  // CameraRig renders orbitAround(rig.position, rig.orbit): the orbit layer is now zero and the path starts at `live`.
+  expect([rig.orbit.az, rig.orbit.el, orbit.az]).toEqual([0, 0, 0]);
+  expect(rig.position.distanceTo(live)).toBeLessThan(1e-6);
+  const first = rig.position.clone();
+  timeline().progress(0.25 / 60 / 4); // first frame at 60 fps (0.25 frame of 4 s timeline, eased)
+  expect(rig.position.distanceTo(first)).toBeLessThan(0.05);
 });

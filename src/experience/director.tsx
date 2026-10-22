@@ -6,6 +6,7 @@ import type { Object3D } from "three";
 import { audio, type Cue } from "@/audio/audio";
 import type { ExpState } from "./machine";
 import { useExp } from "./store";
+import { orbit, resetControls } from "@/scene/controls";
 import { enteringHelm, resetToArrival } from "./sequences/enteringHelm";
 
 type Run = { id: number; seq: ExpState["name"]; tl: gsap.core.Timeline; done: boolean };
@@ -55,8 +56,12 @@ export function startDirector(getWheel: () => Object3D | null) {
     const w = getWheel();
     if (!w) return;
     cancel();
-    if (state.name === "arrival") resetToArrival(w);
-    if (state.name === "enteringHelm") start("enteringHelm", (play) => enteringHelm(w, play));
+    if (state.name === "arrival") {
+      resetToArrival(w);
+      resetControls();
+    }
+    // The glide starts from wherever the visitor has orbited to.
+    if (state.name === "enteringHelm") start("enteringHelm", (play) => enteringHelm(w, play, orbit.take()));
     // shortcut: nav stub completes on the next tick with no camera move; Phase 4 replaces it with route travel.
     if (state.name === "travelling") start("travelling", () => gsap.timeline());
     // Later phases: sailReveal, setSail, dock, contact.

@@ -30,7 +30,7 @@ export function LoadingScreen() {
   return (
     <div
       aria-hidden={!loading}
-      className={`fixed inset-0 z-40 flex flex-col items-center justify-center gap-6 bg-gradient-to-b from-[#3f7fc0] via-[#80b8e8] to-[#087fad] px-4 text-center transition-[opacity,visibility] duration-700 ${loading ? "visible opacity-100" : "invisible opacity-0"}`}
+      className={`fixed inset-0 z-40 flex flex-col items-center justify-center gap-6 bg-gradient-to-b from-[#3f7fc0] via-[#80b8e8] to-[#087fad] px-4 text-center transition-[opacity,visibility] duration-700 ${loading ? "visible opacity-100" : "pointer-events-none invisible opacity-0"}`}
     >
       <div
         role="progressbar"

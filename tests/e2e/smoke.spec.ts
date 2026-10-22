@@ -112,7 +112,9 @@ test("Begin Voyage text meets WCAG AA contrast against its own background (worst
   expect((Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05)).toBeGreaterThanOrEqual(4.5);
 });
 
-test("loading screen is in the server HTML, shows progress, then gets out of the way on arrival", async ({ page }) => {
+test("loading screen is in the server HTML, shows progress, then gets out of the way on arrival", async ({
+  page,
+}) => {
   const html = await (await page.request.get("/")).text();
   expect(html).toContain('aria-label="Loading the 3D voyage"');
   // Slow the ship download so the progress state is observable.
@@ -123,7 +125,9 @@ test("loading screen is in the server HTML, shows progress, then gets out of the
   await page.goto("/");
   const bar = page.getByRole("progressbar", { name: "Loading the 3D voyage" });
   await expect(bar).toBeVisible();
-  await expect(page.locator("[data-exp-state]")).toHaveAttribute("data-exp-state", "arrival", { timeout: 120_000 });
+  await expect(page.locator("[data-exp-state]")).toHaveAttribute("data-exp-state", "arrival", {
+    timeout: 120_000,
+  });
   await expect(bar).toBeHidden();
   await page.getByRole("button", { name: "Begin Voyage" }).click(); // the faded overlay must not block clicks
 });

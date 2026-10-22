@@ -1,0 +1,124 @@
+import { Vector3 } from "three";
+import { beforeEach, expect, test } from "vitest";
+import { ARRIVAL_CAMERA } from "@/experience/sequences/enteringHelm";
+import { LOOK_LIMITS, ORBIT_PIVOT, look, orbit, orbitAround, resetControls, spin } from "./controls";
+
+const DEG = Math.PI / 180;
+const frames = (n: number, f: (i: number) => void) => Array.from({ length: n }, (_, i) => f(i));
+const elevation = (p: Vector3) => {
+  const d = p.clone().sub(ORBIT_PIVOT);
+  return Math.atan2(d.y, Math.hypot(d.x, d.z));
+};
+const pose = () => orbitAround(ARRIVAL_CAMERA.position, orbit.az, orbit.el, new Vector3());
+
+beforeEach(resetControls);
+
+test("orbit goes all the way round, clamps elevation to 5–35°, never zooms and never goes below the water", () => {
+  const r0 = ARRIVAL_CAMERA.position.distanceTo(ORBIT_PIVOT);
+  for (const [dx, dy] of [
+    [5000, 5000],
+    [-5000, -5000],
+    [5000, -5000],
+    [-5000, 5000],
+  ]) {
+    resetControls();
+    orbit.grab();
+    orbit.drag(dx, dy, 0.016, 900);
+    orbit.release(false);
+    frames(600, () => orbit.step(1 / 60, false));
+    expect(Math.abs(orbit.az)).toBeGreaterThan(2 * Math.PI); // past a full turn: no azimuth limit
+    const p = pose();
+    expect(elevation(p)).toBeGreaterThanOrEqual(5 * DEG - 1e-6);
+    expect(elevation(p)).toBeLessThanOrEqual(35 * DEG + 1e-6);
+    expect(p.distanceTo(ORBIT_PIVOT)).toBeCloseTo(r0, 6); // no zoom
+    expect(p.y).toBeGreaterThan(4); // well above the highest crests
+  }
+});
+
+test("orbit coasts after release (inertia) but stops dead with reduced motion", () => {
+  orbit.grab();
+  frames(5, () => orbit.drag(-20, 0, 1 / 60, 900));
+  orbit.release(false);
+  const atRelease = orbit.targetAz;
+  frames(30, () => orbit.step(1 / 60, false));
+  expect(orbit.targetAz).toBeGreaterThan(atRelease + 0.05);
+
+  resetControls();
+  orbit.grab();
+  frames(5, () => orbit.drag(-20, 0, 1 / 60, 900));
+  orbit.release(true);
+  const still = orbit.targetAz;
+  orbit.step(1 / 60, true);
+  expect(orbit.az).toBe(still); // no easing either
+  frames(30, () => orbit.step(1 / 60, true));
+  expect(orbit.az).toBe(still);
+});
+
+test("look-around stays within ±12° / ±6°, eases back to centre when idle, and is off with reduced motion", () => {
+  look.point(1, -1); // far right, top
+  frames(60, () => look.step(1 / 60, false));
+  expect(look.yaw).toBeGreaterThan(0.9 * LOOK_LIMITS.yaw);
+  expect(look.yaw).toBeLessThanOrEqual(LOOK_LIMITS.yaw);
+  expect(look.pitch).toBeGreaterThan(0.9 * LOOK_LIMITS.pitch);
+  look.drag(-10000, 10000, 400, 800); // touch: clamped too
+  expect(Math.abs(look.targetYaw)).toBeLessThanOrEqual(LOOK_LIMITS.yaw);
+  expect(Math.abs(look.targetPitch)).toBeLessThanOrEqual(LOOK_LIMITS.pitch);
+  frames(300, () => look.step(1 / 60, false)); // 5 s without input
+  expect(Math.abs(look.yaw)).toBeLessThan(0.01 * LOOK_LIMITS.yaw);
+
+  look.point(1, 1);
+  look.step(1 / 60, true);
+  expect([look.yaw, look.pitch]).toEqual([0, 0]);
+});
+
+test("a wheel drag spins it with momentum, then it springs back to centre", () => {
+  spin.grab(0);
+  frames(10, (i) => spin.drag(-(i + 1) * 0.1, 1 / 60)); // clockwise on screen, 6 rad/s
+  expect(spin.angle).toBeCloseTo(1, 6);
+  spin.release(false);
+  frames(30, (i) => spin.step(1 / 60, i / 60, false));
+  expect(spin.angle).toBeGreaterThan(1.2); // kept turning
+  frames(900, (i) => spin.step(1 / 60, 1 + i / 60, false));
+  expect(Math.abs(spin.angle)).toBeLessThan(0.02);
+});
+
+test("reduced motion: the wheel follows the drag but has no momentum or overshoot", () => {
+  spin.grab(0);
+  frames(10, (i) => spin.drag(-(i + 1) * 0.1, 1 / 60));
+  spin.release(true);
+  let prev = spin.angle;
+  frames(600, (i) => {
+    spin.step(1 / 60, i / 60, true);
+    expect(spin.angle).toBeLessThanOrEqual(prev); // only ever eases back
+    expect(spin.angle).toBeGreaterThanOrEqual(0); // never past centre
+    prev = spin.angle;
+  });
+});
+
+test("the keyboard mirror turns the wheel both ways, with and without reduced motion", () => {
+  spin.turn(1, false);
+  frames(20, (i) => spin.step(1 / 60, i / 60, false));
+  expect(spin.angle).toBeGreaterThan(0.3);
+  resetControls();
+  spin.turn(-1, true);
+  expect(spin.angle).toBeLessThan(-0.3);
+});
+
+test("creaks are rate-limited by angular speed", () => {
+  let creaks = 0;
+  spin.vel = 0.3; // too slow: never creaks
+  spin.dragging = true;
+  frames(600, (i) => (creaks += Number(spin.step(1 / 60, i / 60, false))));
+  expect(creaks).toBe(0);
+  spin.vel = 20; // very fast: at most one per 0.4 s
+  frames(120, (i) => (creaks += Number(spin.step(1 / 60, 10 + i / 60, false))));
+  expect(creaks).toBeGreaterThan(2);
+  expect(creaks).toBeLessThanOrEqual(5);
+});
+
+test("the glide unwinds the orbit the short way round", () => {
+  orbit.grab();
+  orbit.drag(-1700, 0, 1 / 60, 900); // 340° one way
+  orbit.step(1 / 60, true);
+  expect(orbit.take().az).toBeCloseTo(-(20 * Math.PI) / 180, 5);
+});
