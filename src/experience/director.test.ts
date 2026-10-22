@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { audio } from "@/audio/audio";
 import { rig } from "@/scene/CameraRig";
 import { skipSequence, startDirector } from "./director";
+import { HELM_CAMERA } from "./sequences/enteringHelm";
 import { initialState, type ExpEvent } from "./machine";
 import { useExp } from "./store";
 
@@ -26,7 +27,7 @@ beforeEach(() => {
   useExp.setState({ state: initialState });
   dispatched = [];
   stop = startDirector(() => wheel);
-  send({ type: "WHEEL" });
+  send({ type: "BEGIN_VOYAGE" });
 });
 
 afterEach(() => {
@@ -36,21 +37,24 @@ afterEach(() => {
 
 test("natural completion dispatches one SEQ_DONE and plays the cue once", () => {
   timeline().progress(1);
-  expect(state()).toBe("sailReveal");
-  expect(seqDone()).toEqual([{ type: "SEQ_DONE", seq: "helm", runId: expect.any(Number) }]);
+  expect(state()).toBe("intro");
+  expect(seqDone()).toEqual([{ type: "SEQ_DONE", seq: "enteringHelm", runId: expect.any(Number) }]);
   expect(audio.play).toHaveBeenCalledTimes(1);
 });
 
 test("skip lands the camera, fires no unreached cues and dispatches once", () => {
   skipSequence();
-  expect(state()).toBe("sailReveal");
+  expect(state()).toBe("intro");
   expect(seqDone()).toHaveLength(1);
   expect(audio.play).not.toHaveBeenCalled();
-  expect(rig.target.y).toBeCloseTo(5); // MAST_CAMERA target: the replayed onUpdate ran
+  expect(rig.target.y).toBeCloseTo(HELM_CAMERA.target.y); // the replayed onUpdate ran
+  expect(rig.position.distanceTo(HELM_CAMERA.position)).toBeLessThan(1e-6);
+  expect(rig.fov).toBeCloseTo(HELM_CAMERA.fov);
+  expect(rig.anchor).toBe(1); // on deck: carried by the ship
 });
 
 test("skip after a cue fired does not replay it", () => {
-  timeline().progress(0.3);
+  timeline().progress(0.9);
   skipSequence();
   expect(audio.play).toHaveBeenCalledTimes(1);
   expect(seqDone()).toHaveLength(1);
@@ -60,17 +64,17 @@ test("double skip dispatches once", () => {
   skipSequence();
   skipSequence();
   expect(seqDone()).toHaveLength(1);
-  expect(state()).toBe("sailReveal");
+  expect(state()).toBe("intro");
 });
 
 test("restart mid-sequence kills the run, stops its sound and ignores its late completion", () => {
   const old = timeline();
-  old.progress(0.3);
+  old.progress(0.9);
   send({ type: "RESTART" });
   expect(state()).toBe("arrival");
   expect(audio.stopAll).toHaveBeenCalledTimes(1);
 
-  send({ type: "WHEEL" });
+  send({ type: "BEGIN_VOYAGE" });
   old.progress(1); // a stale run finishing late
   expect(seqDone()).toHaveLength(0);
   expect(audio.play).toHaveBeenCalledTimes(1);
@@ -78,13 +82,13 @@ test("restart mid-sequence kills the run, stops its sound and ignores its late c
   timeline().progress(1);
   expect(seqDone()).toHaveLength(1);
   expect(audio.play).toHaveBeenCalledTimes(2);
-  expect(state()).toBe("sailReveal");
+  expect(state()).toBe("intro");
 });
 
 test("navigate mid-sequence is ignored and the run still completes once", () => {
-  timeline().progress(0.3);
+  timeline().progress(0.9);
   send({ type: "NAVIGATE", target: "projects" });
-  expect(state()).toBe("helm");
+  expect(state()).toBe("enteringHelm");
   expect(audio.stopAll).not.toHaveBeenCalled();
   timeline().progress(1);
   expect(seqDone()).toHaveLength(1);
@@ -100,10 +104,20 @@ test("StrictMode-style double mount runs one sequence", () => {
   stop = startDirector(() => wheel);
   stop();
   stop = startDirector(() => wheel);
-  send({ type: "WHEEL" });
+  send({ type: "BEGIN_VOYAGE" });
   expect(gsap.globalTimeline.getChildren(false, false, true)).toHaveLength(1);
   timeline().progress(1);
   expect(seqDone()).toHaveLength(1);
   expect(audio.play).toHaveBeenCalledTimes(1);
-  expect(state()).toBe("sailReveal");
+  expect(state()).toBe("intro");
+});
+
+test("nav stub: travelling completes once and lands on the station", () => {
+  skipSequence(); // → intro
+  useExp.setState({ state: { name: "arrival" } });
+  send({ type: "NAVIGATE", target: "contact" });
+  expect(state()).toBe("travelling");
+  timeline().progress(1);
+  expect(state()).toBe("contact");
+  expect(seqDone().filter((e) => e.seq === "travelling")).toHaveLength(1);
 });

@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, type RefObject } from "react";
+import gsap from "gsap";
 import type { Object3D } from "three";
 import { audio, type Cue } from "@/audio/audio";
 import type { ExpState } from "./machine";
 import { useExp } from "./store";
-import { helmToMast, resetToArrival } from "./sequences/helmToMast";
+import { enteringHelm, resetToArrival } from "./sequences/enteringHelm";
 
 type Run = { id: number; seq: ExpState["name"]; tl: gsap.core.Timeline; done: boolean };
 
@@ -55,8 +56,10 @@ export function startDirector(getWheel: () => Object3D | null) {
     if (!w) return;
     cancel();
     if (state.name === "arrival") resetToArrival(w);
-    if (state.name === "helm") start("helm", (play) => helmToMast(w, play));
-    // Later phases: sailReveal, setSail, travel, dock, contact.
+    if (state.name === "enteringHelm") start("enteringHelm", (play) => enteringHelm(w, play));
+    // shortcut: nav stub completes on the next tick with no camera move; Phase 4 replaces it with route travel.
+    if (state.name === "travelling") start("travelling", () => gsap.timeline());
+    // Later phases: sailReveal, setSail, dock, contact.
   };
   // Any new state object ends the current run (RESTART, NAVIGATE retargets, SEQ_DONE) before the next one starts.
   const unsubscribe = useExp.subscribe((s, prev) => {

@@ -4,25 +4,29 @@ import { initialState, transition, type ExpEvent, type ExpState } from "./machin
 const done = (seq: ExpState["name"]): ExpEvent => ({ type: "SEQ_DONE", seq, runId: 1 });
 const run = (events: ExpEvent[], from: ExpState = initialState) => events.reduce(transition, from);
 
-test("happy path from loading to contact", () => {
-  const s = run([
-    { type: "LOADED" },
-    { type: "WHEEL" },
-    done("helm"), // helm → sailReveal
-    done("sailReveal"), // → techExplore
-    { type: "SET_SAIL" },
-    done("departing"), // → voyage
-    { type: "NEXT" },
-    done("docking"), // docking → port
-    { type: "NEXT" },
-    done("contactApproach"), // → contact
-  ]);
+test("happy path from loading to the helm, then on from the skills station to contact", () => {
+  const atHelm = run([{ type: "LOADED" }, { type: "BEGIN_VOYAGE" }, done("enteringHelm")]);
+  expect(atHelm).toEqual({ name: "intro" });
+  // REVEAL_START (intro → sailReveal) is Phase 2; until then the skills station is reached by navigation.
+  const s = run(
+    [
+      { type: "NAVIGATE", target: "skills" },
+      done("travelling"), // → techExplore
+      { type: "SET_SAIL" },
+      done("departing"), // → voyage
+      { type: "NEXT" },
+      done("docking"), // docking → port
+      { type: "NEXT" },
+      done("contactApproach"), // → contact
+    ],
+    atHelm,
+  );
   expect(s).toEqual({ name: "contact" });
 });
 
-test("repeated wheel clicks are ignored once the helm sequence started", () => {
-  const helm = run([{ type: "LOADED" }, { type: "WHEEL" }]);
-  expect(transition(helm, { type: "WHEEL" })).toBe(helm);
+test("repeated Begin Voyage clicks are ignored once the helm sequence started", () => {
+  const helm = run([{ type: "LOADED" }, { type: "BEGIN_VOYAGE" }]);
+  expect(transition(helm, { type: "BEGIN_VOYAGE" })).toBe(helm);
 });
 
 test("invalid events return the same object", () => {
@@ -32,14 +36,16 @@ test("invalid events return the same object", () => {
 });
 
 test("SEQ_DONE is accepted only for the current state's sequence", () => {
-  const helm = run([{ type: "LOADED" }, { type: "WHEEL" }]);
+  const helm = run([{ type: "LOADED" }, { type: "BEGIN_VOYAGE" }]);
   expect(transition(helm, done("docking"))).toBe(helm);
-  // A late helm completion after a restart must not advance arrival.
-  expect(transition(transition(helm, { type: "RESTART" }), done("helm"))).toEqual({ name: "arrival" });
+  // A late enteringHelm completion after a restart must not advance arrival.
+  expect(transition(transition(helm, { type: "RESTART" }), done("enteringHelm"))).toEqual({
+    name: "arrival",
+  });
 });
 
 test("navigation cannot interrupt a cinematic but replaces an in-flight travel target", () => {
-  const helm = run([{ type: "LOADED" }, { type: "WHEEL" }]);
+  const helm = run([{ type: "LOADED" }, { type: "BEGIN_VOYAGE" }]);
   expect(transition(helm, { type: "NAVIGATE", target: "projects" })).toBe(helm);
 
   const travelling = run([{ type: "LOADED" }, { type: "NAVIGATE", target: "projects" }]);
@@ -58,7 +64,29 @@ test("selection and close inside exploration states", () => {
 });
 
 test("restart and error recovery", () => {
-  expect(run([{ type: "LOADED" }, { type: "WHEEL" }, { type: "RESTART" }])).toEqual({ name: "arrival" });
+  expect(run([{ type: "LOADED" }, { type: "BEGIN_VOYAGE" }, { type: "RESTART" }])).toEqual({
+    name: "arrival",
+  });
   expect(run([{ type: "FAILED" }, { type: "RETRY" }])).toEqual({ name: "loading" });
   expect(run([{ type: "NO_WEBGL" }, { type: "RESTART" }])).toEqual({ name: "fallback" });
+});
+
+test("a canvas failure from any running state goes to error, and retry reloads", () => {
+  const helm = run([{ type: "LOADED" }, { type: "BEGIN_VOYAGE" }]);
+  const error = transition(helm, { type: "FAILED" });
+  expect(error).toEqual({ name: "error" });
+  expect(transition(error, { type: "FAILED" })).toBe(error);
+  expect(transition(error, { type: "RETRY" })).toEqual({ name: "loading" });
+  const fallback = run([{ type: "NO_WEBGL" }]);
+  expect(transition(fallback, { type: "FAILED" })).toBe(fallback);
+});
+
+test("the glide rests in intro, where navigation works again (it is ignored mid-glide)", () => {
+  const gliding = run([{ type: "LOADED" }, { type: "BEGIN_VOYAGE" }]);
+  expect(transition(gliding, { type: "NAVIGATE", target: "contact" })).toBe(gliding);
+  const intro = transition(gliding, done("enteringHelm"));
+  expect(transition(intro, { type: "NAVIGATE", target: "contact" })).toEqual({
+    name: "travelling",
+    target: "contact",
+  });
 });

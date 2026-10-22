@@ -1,18 +1,41 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { Vector3 } from "three";
+import { MathUtils, Matrix4, Vector3, type PerspectiveCamera } from "three";
+import { DRAFT } from "./ship/buoyancy";
+import { shipPose } from "./ship/Ship";
 
 // Sole owner of the camera. GSAP sequences tween `rig`; this applies it once per frame.
 export const rig = {
+  /** Camera position and target, in world coordinates of the ship at rest (no heave, pitch or roll). */
   position: new Vector3(),
   target: new Vector3(),
+  /** Vertical FOV (degrees) on landscape screens; portrait widens it. */
+  fov: 45,
+  /** 0 = world-fixed camera (arrival), 1 = carried by the ship's damped heave and pitch (on deck). */
+  anchor: 0,
 };
 
+const restInverse = new Matrix4().makeTranslation(0, DRAFT, 0);
+const carry = new Matrix4();
+const onShip = new Vector3();
+const target = new Vector3();
+
 export function CameraRig() {
-  useFrame(({ camera }) => {
-    camera.position.copy(rig.position);
-    camera.lookAt(rig.target);
+  useFrame(({ camera, size }) => {
+    // On deck the camera rides with the hull, so the wheel holds its place in frame while the ship bobs.
+    carry.multiplyMatrices(shipPose, restInverse);
+    camera.position.lerpVectors(rig.position, onShip.copy(rig.position).applyMatrix4(carry), rig.anchor);
+    target.lerpVectors(rig.target, onShip.copy(rig.target).applyMatrix4(carry), rig.anchor);
+    camera.lookAt(target); // world up: the horizon stays level, no roll
+    // Portrait screens: widen the vertical FOV so the composition keeps roughly its landscape width.
+    const cam = camera as PerspectiveCamera;
+    const tan = Math.tan(MathUtils.degToRad(rig.fov / 2)) * Math.max(1, 1.3 / (size.width / size.height));
+    const fov = Math.min(Math.min(100, rig.fov + 25), MathUtils.radToDeg(2 * Math.atan(tan)));
+    if (cam.fov !== fov) {
+      cam.fov = fov;
+      cam.updateProjectionMatrix();
+    }
   });
   return null;
 }

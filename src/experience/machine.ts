@@ -7,7 +7,8 @@ export type ExpState =
   | { name: "error" }
   | { name: "fallback" }
   | { name: "arrival" }
-  | { name: "helm" }
+  | { name: "enteringHelm" }
+  | { name: "intro" }
   | { name: "sailReveal" }
   | { name: "techExplore"; selected?: string }
   | { name: "departing" }
@@ -23,7 +24,7 @@ export type ExpEvent =
   | { type: "FAILED" }
   | { type: "NO_WEBGL" }
   | { type: "RETRY" }
-  | { type: "WHEEL" }
+  | { type: "BEGIN_VOYAGE" }
   | { type: "SEQ_DONE"; seq: ExpState["name"]; runId: number }
   | { type: "SKIP" }
   | { type: "SELECT"; id: string }
@@ -37,7 +38,7 @@ export const initialState: ExpState = { name: "loading" };
 
 // States that play a cinematic sequence; SKIP is handled by the director (it completes the timeline → one SEQ_DONE).
 const SEQUENCE_NEXT: Partial<Record<ExpState["name"], ExpState>> = {
-  helm: { name: "sailReveal" },
+  enteringHelm: { name: "intro" },
   sailReveal: { name: "techExplore" },
   departing: { name: "voyage" },
   docking: { name: "port" },
@@ -53,6 +54,8 @@ const STATION_STATE: Record<Station, ExpState> = {
 
 const NAVIGABLE = new Set<ExpState["name"]>([
   "arrival",
+  "intro",
+  "sailReveal",
   "techExplore",
   "voyage",
   "port",
@@ -62,6 +65,9 @@ const NAVIGABLE = new Set<ExpState["name"]>([
 
 /** Returns the same object when the event is not valid in the current state, so callers can ignore no-ops. */
 export function transition(state: ExpState, event: ExpEvent): ExpState {
+  // The canvas error boundary can fire from any state once the scene is up.
+  if (event.type === "FAILED")
+    return state.name === "fallback" || state.name === "error" ? state : { name: "error" };
   if (event.type === "NAVIGATE") {
     return NAVIGABLE.has(state.name) ? { name: "travelling", target: event.target } : state;
   }
@@ -80,13 +86,12 @@ export function transition(state: ExpState, event: ExpEvent): ExpState {
   switch (state.name) {
     case "loading":
       if (event.type === "LOADED") return { name: "arrival" };
-      if (event.type === "FAILED") return { name: "error" };
       if (event.type === "NO_WEBGL") return { name: "fallback" };
       return state;
     case "error":
       return event.type === "RETRY" ? { name: "loading" } : state;
     case "arrival":
-      return event.type === "WHEEL" ? { name: "helm" } : state;
+      return event.type === "BEGIN_VOYAGE" ? { name: "enteringHelm" } : state;
     case "techExplore":
       if (event.type === "SELECT") return { name: "techExplore", selected: event.id };
       if (event.type === "CLOSE") return { name: "techExplore" };

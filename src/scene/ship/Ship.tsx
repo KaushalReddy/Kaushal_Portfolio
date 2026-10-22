@@ -1,57 +1,101 @@
 "use client";
 
-import { useState, type Ref } from "react";
-import { useCursor, useGLTF } from "@react-three/drei";
-import type { Group } from "three";
-import { useExp } from "@/experience/store";
+import { useEffect, useLayoutEffect, useRef, type Ref } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
+import { MathUtils, Matrix4, type Group, type Mesh, type MeshStandardMaterial } from "three";
+import { profileOf, useExp } from "@/experience/store";
+import { measureHull } from "../ocean/hull";
+import { oceanSim } from "../ocean/fft";
+import { DRAFT, INERTIA, poseFromFFT, targetPose } from "./buoyancy";
+import { useTexture } from "@react-three/drei";
+import { DECK_DETAIL, addDeckDetail, prepareDetailTexture } from "./deckDetail";
+import { useShipGLTF } from "./gltf";
+import { HELM_BASE, Helm } from "./Helm";
+import { loadHelmTextures, swapHelmTextures, updateFades } from "./hiTextures";
+import { smoothBraces } from "./ropes";
 
-// shortcut: primitive greybox ship, replaced by the rigged ship.glb in Phase 1/2 (same object names: Wheel, Mast, Sail).
+// Poly Haven "Ship Pinnace" (CC0, see ASSETS.md): metres, bow towards +z, keel at y = -2.4.
+export const SHIP_URL = "/models/ship-pinnace.glb";
+/** The hull's damped transform, written here every frame (buoyancy owns it); CameraRig only reads it. */
+export const shipPose = new Matrix4().makeTranslation(0, -DRAFT, 0);
+
+// The sail texture is weathered grey; a >1 cream multiplier lifts it to clean canvas without a new texture.
+const SAIL_TINT = [1.85, 1.7, 1.38] as const;
+
 export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
-  const crate = useGLTF("/models/sample-crate.glb"); // Phase 0 pipeline proof (Meshopt-compressed)
-  const canTakeHelm = useExp((s) => s.state.name === "arrival");
-  const [hovered, setHovered] = useState(false);
-  useCursor(hovered && canTakeHelm);
+  const gl = useThree((s) => s.gl);
+  const maxAnisotropy = gl.capabilities.getMaxAnisotropy();
+  const { scene } = useShipGLTF(SHIP_URL);
+  const detail = useTexture(DECK_DETAIL, (t) =>
+    (Array.isArray(t) ? t : [t]).forEach((x) => prepareDetailTexture(x, maxAnisotropy)),
+  );
+  const hull = useRef<Group>(null);
+
+  useLayoutEffect(() => {
+    scene.traverse((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = mesh.receiveShadow = true; // only rendered when the profile enables shadows
+      const mat = mesh.material as MeshStandardMaterial;
+      // KTX2 textures carry mipmaps; add the GPU's maximum anisotropy so decks and hull stay sharp at grazing angles.
+      for (const tex of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap])
+        if (tex) tex.anisotropy = maxAnisotropy;
+      if (mat.name === "ship_pinnace_deck")
+        addDeckDetail(mat, detail.normal, detail.roughness, [HELM_BASE[0], HELM_BASE[2]]);
+      if (mat.name !== "ship_pinnace_sails") return;
+      // The source leaves metallicFactor at its default of 1, so the texture made the canvas part-metal and dark.
+      mat.metalness = 0;
+      mesh.castShadow = false; // zero-thickness double-sided canvas shadows itself into grey; masts and hull still cast
+      mat.roughness = 0.85;
+      mat.color.setRGB(...SAIL_TINT);
+    });
+    measureHull(scene, DRAFT); // the waterline profile the ocean uses for the hull edge
+    if (!scene.getObjectByName("Brace")) scene.add(...smoothBraces(scene));
+  }, [scene, maxAnisotropy, detail]);
+
+  // 4K deck and bulwark maps stream in once the glide starts; arrival never waits for them.
+  const fades = useRef<ReturnType<typeof swapHelmTextures>>([]);
+  const pendingSwap = useRef<Awaited<ReturnType<typeof loadHelmTextures>> | null>(null);
+  useEffect(() => {
+    let started = false;
+    const start = (name: string) => {
+      if (started || (name !== "enteringHelm" && name !== "intro")) return;
+      started = true;
+      loadHelmTextures(gl)
+        .then((maps) => (pendingSwap.current = maps))
+        .catch(() => {}); // the 2K maps stay
+    };
+    start(useExp.getState().state.name);
+    return useExp.subscribe((s) => start(s.state.name));
+  }, [gl]);
+
+  // Rides the same Gerstner surface the ocean shader draws (same clock, same wave count).
+  useFrame(({ clock }, dt) => {
+    if (pendingSwap.current) {
+      fades.current = swapHelmTextures(scene, pendingSwap.current, clock.elapsedTime);
+      pendingSwap.current = null;
+    }
+    if (fades.current.length) fades.current = updateFades(fades.current, clock.elapsedTime);
+    const g = hull.current;
+    if (!g) return;
+    // FFT sea: heights read back from the GPU (1–2 frames old, smoothed by the damping below); else the Gerstner sea.
+    const sim = oceanSim.current;
+    const pose = sim?.ready
+      ? poseFromFFT(sim.heights, clock.elapsedTime)
+      : targetPose(clock.elapsedTime, profileOf(useExp.getState()).waves);
+    const step = Math.min(dt, 0.1); // no lurch after a stalled frame
+    g.position.y = MathUtils.damp(g.position.y, pose.y, INERTIA, step);
+    g.rotation.x = MathUtils.damp(g.rotation.x, pose.pitch, INERTIA, step);
+    g.rotation.z = MathUtils.damp(g.rotation.z, pose.roll, INERTIA, step);
+    g.updateMatrix();
+    shipPose.copy(g.matrix);
+  });
 
   return (
-    <group>
-      <mesh position={[0, 0.2, 0]}>
-        <boxGeometry args={[2.6, 1.4, 8]} />
-        <meshStandardMaterial color="#4a2c1a" roughness={0.85} />
-      </mesh>
-      <mesh name="Mast" position={[0, 4, -0.5]}>
-        <cylinderGeometry args={[0.09, 0.13, 7.4]} />
-        <meshStandardMaterial color="#3b2416" />
-      </mesh>
-      <mesh name="Sail" position={[0, 6.2, -0.35]}>
-        <boxGeometry args={[2.8, 0.35, 0.35]} />
-        <meshStandardMaterial color="#efe6d2" />
-      </mesh>
-      <primitive object={crate.scene} position={[0.7, 1.3, -2.4]} scale={0.6} />
+    <group ref={hull} position-y={-DRAFT}>
+      <primitive object={scene} />
 
-      <group
-        ref={wheelRef}
-        name="Wheel"
-        position={[0, 1.9, 3]}
-        onClick={(e) => {
-          e.stopPropagation();
-          useExp.getState().dispatch({ type: "WHEEL" });
-        }}
-        onPointerOver={() => setHovered(true)}
-        onPointerOut={() => setHovered(false)}
-      >
-        <mesh>
-          <torusGeometry args={[0.55, 0.05, 12, 32]} />
-          <meshStandardMaterial color="#5a3420" />
-        </mesh>
-        {Array.from({ length: 8 }, (_, i) => (
-          <mesh key={i} rotation={[0, 0, (i * Math.PI) / 4]}>
-            <cylinderGeometry args={[0.025, 0.025, 1.45]} />
-            <meshStandardMaterial color={i % 2 ? "#5a3420" : "#b08d57"} />
-          </mesh>
-        ))}
-      </group>
+      <Helm wheelRef={wheelRef} />
     </group>
   );
 }
-
-useGLTF.preload("/models/sample-crate.glb");

@@ -1,6 +1,6 @@
 # Project plan: cinematic 3D pirate-ship portfolio
 
-Approved plan (original + revision), condensed. This is the source of truth between sessions; update the **Status** table when a phase passes its gate.
+Approved plan (original + revision + revised opening, 2026-10-20), condensed. This is the source of truth between sessions; update the **Status** table when a phase passes its gate.
 
 ## Status
 
@@ -8,8 +8,9 @@ Approved plan (original + revision), condensed. This is the source of truth betw
 |---|---|
 | 0: Greybox prototype | ✅ Done (`main`, efefe4a). Vercel deploy and reference-site review still open. |
 | 0.5: Hardening (Vitest, GSAP run lifecycle, typed content) | ✅ Done (merged to `main`). KTX2 proof deferred to Phase 1. |
-| 1: Ship and ocean foundation | Not started |
-| 2–7 | Not started |
+| 1: Ship and ocean foundation | ✅ Done (merged to `main`, 2026-10-22). Glide to the helm, FFT ocean with quality ladder, first-person helm. |
+| 2: Helm, intro and sail reveal | On branch `phase-2`. 2a/2b (orbit, look-around, wheel turning) in progress; intro panel and 2c not started. |
+| 3–7 | Not started |
 
 ## Working rules
 
@@ -22,17 +23,53 @@ Approved plan (original + revision), condensed. This is the source of truth betw
 - Performance figures are **provisional targets** until measured on the reference devices.
 - No backend.
 
-## Experience flow (confirmed)
+## Experience flow (confirmed; revised opening overrides the original)
 
-1. **Arrival and helm:** ship floats, sails furled; name, identity line, tagline visible. Click the wheel (or the "Take the helm" button).
-2. **Take command:** wheel turns, creak, camera glides helm → mast in one continuous shot. The ship never moves.
-3. **Sail reveal:** ropes tighten, sail unfurls, canvas catches wind; synced sound; cyan tech icons materialise.
-4. **Tech exploration → Set Sail:** hover/select icons for panels; a subtle Set Sail control starts the voyage.
-5. **Learning journey:** milestone markers along the route open concise panels.
-6. **Project ports:** ship slows and docks; each project has its own destination.
-7. **Contact horizon:** illuminated horizon with contact links.
+1. **Arrival:** only the ship (furled cream sails, bobbing, never sailing forward), ocean, sky, and one **Begin Voyage** button. No intro, no icons, no panels. Name stays in `<title>`, metadata and a visually hidden `<h1>`. **Drag to orbit** the ship within limits (see Interactive helm); Begin Voyage stays visible throughout.
+2. **Entering the helm:** Begin Voyage → one continuous camera glide to the steering wheel; wheel nudges, rigging creaks. The ship never moves forward. **The glide always auto-plays** as one even motion (no scroll, no stages; Skip jumps to the end). It starts from the current orbit pose (no jump).
+3. **Introduction:** when the glide lands, the intro fades in: name, tagline, short introduction, optional résumé link. A hint "Scroll to unfurl the sail" plus an **Unfurl** button. At the helm the visitor can **look around** (mouse move / drag off the wheel) and **turn the wheel** (drag on it, or ←/→ via its DOM mirror).
+4. **Sail reveal (scroll-driven):** a deliberate scroll/swipe/key scrubs the reveal: camera helm → mast, ropes tighten, cream sail unfurls and catches wind, synced sounds, and cyan tech icons materialise **as the sail opens** (last ~30% of the reveal).
+5. **Tech exploration → Set Sail:** hover/focus/select icons for compact panels; a subtle Set Sail control.
+6. **Departure and voyage:** ship accelerates, wake builds, icons recede, camera moves to a cinematic follow view. Then the learning journey (milestones), project ports, and the contact horizon, unchanged.
 
-Global nav (discreet): Skills, Journey, Projects, Contact, Text version (`/lite`). Recruiters never have to play the whole journey.
+Global nav (discreet): Skills, Journey, Projects, Contact, Text version (`/lite`). Recruiters never have to play the whole journey. **Default (owner may override):** at arrival, nav is collapsed into a small menu icon plus a sound icon in the corners; Begin Voyage is the only visible button.
+
+### Intro panel
+
+DOM (accessible, indexable) in a reserved screen region: left third on desktop with the helm framed in the right two-thirds; compact panel in the bottom third on phones. Frosted-glass card with a thin brass rule, not a website hero. Not drei `<Html transform>` (text bobbing with the ship hurts readability). Focus moves to the intro when it appears.
+
+### Interactive helm (confirmed 2026-10-20; implemented in Phase 2)
+
+- **Orbit at arrival:** drag to orbit the ship within limits: azimuth about ±60° around the arrival framing, elevation about 5–35°, no zoom, never below the water. Damped inertia. A custom rig layer, **not** drei OrbitControls: CameraRig stays the sole camera owner. Begin Voyage is always visible.
+- **Auto-played glide (`enteringHelm`; owner decision 2026-10-20, replaces the visitor-driven scrub):** Begin Voyage plays the whole glide to the helm as one even motion: a single arc-length-sampled curve, one ease driving position, aim, FOV and the ship hand-over (implemented in Phase 1). No scroll input during the glide; Skip jumps to the end. In Phase 2 it starts from the current orbit pose: the path's first point is the live camera pose, so there is no jump.
+- **Look around at the helm (`intro`):** mouse move, or touch-drag that starts off the wheel, offsets the gaze by about ±12° yaw and ±6° pitch, damped, drifting back to centre when idle. Disabled during scrubs.
+- **Turn the wheel (`intro`):** a drag that starts on the wheel spins it around its hub, with momentum, damping and a gentle spring back to centre. Creak cues are rate-limited by angular speed. A DOM mirror button supports ←/→ keys.
+
+**Ownership.** CameraRig sums layers, one writer each: GSAP base path (rig position/target) + **orbit offset** (arrival only, written by the orbit controller) + **look offset** (intro only, written by the look controller). Wheel: the **outer group** is GSAP's (the landing nudge), the **inner group** is the user's spin (useFrame physics: velocity, damping, spring).
+
+**Gesture map.**
+
+| State | Gesture → action |
+|---|---|
+| `arrival` | drag → orbit |
+| `enteringHelm` | none: the glide auto-plays (gestures ignored; Skip button available) |
+| `intro` | mouse move, or drag starting off the wheel → look; drag starting on the wheel → spin; scroll / vertical swipe → `REVEAL_START` |
+
+The Observer ignores gestures that start on the wheel (raycast hit) or inside panels, so a wheel drag can never start the reveal.
+
+**Reduced motion:** no orbit inertia, no look-around; the glide is a short crossfade to the helm, played automatically; the wheel spins without momentum.
+
+### Scroll interaction: GSAP Observer (not ScrollTrigger)
+
+The site is a fixed full-screen canvas, so ScrollTrigger (needs a real scrolling document) is not used. GSAP **Observer** (in the installed `gsap`, register once) listens to wheel/touch/pointer **only in `intro` and `sailReveal`**:
+
+- Deltas are normalised per input type and clamped, then accumulate a `targetProgress` (0–1); the reveal timeline eases toward it: `gsap.to(revealTl, { progress: target, duration: 0.6, ease: "power2.out" })`.
+- **Default (owner may override):** reversible until commit. It commits at 100%, or when progress is above 85% and input pauses for 1 s. After the commit there's no reversing and Observer is disabled.
+- Observer enables only after the intro fade-in completes and ignores input for 400 ms after enabling (trackpad momentum guard).
+- Alternatives: the Unfurl button and keys (↓, PageDown, Space) play from the current progress to the end at normal speed.
+- Mobile: during `intro`/`sailReveal` only, body `overflow: hidden`, `overscroll-behavior: none`, canvas `touch-action: none`. Observer ignores gestures that start inside panels.
+- Reduced motion: no Observer; Unfurl = short crossfade to the end pose.
+- Reveal progress is **not** React state; it lives in the controller/timeline.
 
 ## Stack (pinned)
 
@@ -40,7 +77,9 @@ next 16.4 · react/react-dom ~19.3 · typescript ~5.9 · tailwindcss 4 · three 
 
 Optional later: `@react-three/postprocessing` + `postprocessing` (selective bloom, high profile only), `r3f-perf`, `leva` (dev only). Deferred: WebGPU (needs TSL rewrite of shaders). Not used: physics engines, cloth sim, XState, CMS.
 
-Rendering: WebGL2. Ocean = custom Gerstner shader; buoyancy samples the same wave function on the CPU (`ocean/waves.ts`). Sail = Blender shape key (furled → full) + vertex-shader billow. Shaders live in `/* glsl */` template strings.
+Rendering: WebGL2. Ocean = custom Gerstner shader; buoyancy samples the same wave function on the CPU (`ocean/waves.ts`). Sail = Blender shape key (furled → full) + vertex-shader billow; **fallback** if shape keys stall: a rolled-sail mesh per yard while the open sail scales down from its yard, plus shader wrinkles. Shaders live in `/* glsl */` template strings.
+
+The revised opening adds **no packages**: GSAP Observer ships inside `gsap` 3.15 (`node_modules/gsap/Observer.js`). ScrollTrigger was evaluated and is not used.
 
 ## Architecture
 
@@ -60,16 +99,42 @@ assets-src/       raw Blender/audio sources (never deployed)
 
 ### State machine
 
-States: `loading → arrival → helm → sailReveal → techExplore{selected?} → departing → voyage{milestone?} → docking → port{projectId?} → contactApproach → contact`, plus `travelling{target}` (nav jumps), `error`, `fallback`. Flags outside the machine: paused, muted, quality, reducedMotion.
+```
+loading ──LOADED──► arrival ──BEGIN_VOYAGE──► enteringHelm ──SEQ_DONE(enteringHelm)──► intro
+intro ──REVEAL_START (gesture | Unfurl button | key)──► sailReveal ──SEQ_DONE(sailReveal)──► techExplore{selected?}
+techExplore ──SET_SAIL──► departing ──SEQ_DONE──► voyage{milestone?} ──NEXT──► docking ──SEQ_DONE──► port{projectId?}
+port ──NEXT──► contactApproach ──SEQ_DONE──► contact
+NAVIGATE(target) from arrival, intro, sailReveal, techExplore, voyage, port, contact, travelling ──► travelling{target} ──SEQ_DONE──► target
+RESTART ──► arrival · loading ──FAILED──► error ──RETRY──► loading · loading ──NO_WEBGL──► fallback
+```
 
-### Sequence lifecycle (implemented in 0.5; keep it)
+Code changes from Phase 0–1: `helm` → `enteringHelm`; new `intro` state; `WHEEL` → `BEGIN_VOYAGE`; new `REVEAL_START` (valid only in `intro`). `SKIP` is handled by the director in `enteringHelm`, `sailReveal`, `departing`, `docking`, `contactApproach` and `travelling`. Flags outside the machine: paused, muted, quality, reducedMotion. Reduced motion is a flag the director reads to pick variants, not an event.
+
+Guards:
+
+| Risk | Guard |
+|---|---|
+| Sail opens before the intro is shown | `REVEAL_START` valid only in `intro`; Observer enabled only after the intro fade-in, plus the 400 ms momentum guard |
+| Icons before the sail reveal | Icon visibility belongs to the `sailReveal` timeline (from label `iconsAppear`); icon interaction (raycast, DOM list) enabled only in `techExplore` |
+| Duplicate clicks | Reducer ignores invalid events; buttons render only in their state; director kills the active run first; runIds drop late completions |
+| Unintended scroll transitions | Gestures are observed only in `intro`/`sailReveal`; there's no page scroll elsewhere; panels are excluded |
+| Skip duplicates/sounds | `progress(1, true)` + replayed onUpdate + one `SEQ_DONE`; no pending cues fire |
+| Inconsistent pose after nav | Every sequence has `endPose()` and `reset()`. NAVIGATE from `arrival`/`intro`/`sailReveal` cancels the run, applies earlier end poses (sail open; icons placed for Skills or receded for later stations), switches camera mode, then plays `travel`. RESTART calls `reset()` on everything (sail furled, icons hidden). |
+
+Interactive-helm states: `arrival` gains the orbit layer; `enteringHelm` stays an auto-played sequence (`SEQ_DONE(enteringHelm)` once on completion or Skip); skip/NAVIGATE/RESTART keep the run-ID rules. `intro` gains the look and wheel-spin layers (no state change; both reset on RESTART).
+
+Camera modes: world space at arrival → **ship-relative** for helm/intro/sailReveal (on deck, follows the bob with damping; CameraRig only *reads* the ship transform owned by buoyancy) → follow camera for the voyage; `travel` switches modes.
+
+Added ownership: reveal progress, glide progress (auto-played), sail unfurl and rope tension, icon group dissolve/opacity and the wheel nudge (outer wheel group) → GSAP. Orbit offset → orbit controller (arrival only). Look offset → look controller (intro only). Wheel spin (inner wheel group) → useFrame physics. Sail billow → render loop (a shader uniform), with its **strength** tweened by GSAP. Icon float → render-loop child groups. Intro fade → CSS on the DOM.
+
+### Sequence lifecycle (run lifecycle implemented in 0.5, hidden-tab pause in Phase 1; keep it)
 
 - Each run has a `runId`. `SEQ_DONE {seq, runId}`: director drops stale runs; reducer accepts only when `seq` matches the current state.
 - **Skip:** `tl.progress(1, true)` (no stray sound cues), replay onUpdate so end values land, dispatch completion once.
 - **Cancel** (RESTART/NAVIGATE/unmount): kill the timeline (no onComplete), stop pending one-shots.
 - **End pose for direct jumps:** build the timeline paused → `progress(1, true)` → kill.
 - Sound cues inside timelines go through a run-checked `play`.
-- Tab hidden: pause the GSAP global timeline, suspend Howler, set R3F `frameloop` to `'never'`.
+- Tab hidden: pause the GSAP global timeline, suspend Howler, set R3F `frameloop` to `'never'`; restore all three on return. (Implemented in Phase 1, `experience/visibility.ts`; it was not part of 0.5.)
 
 ## Phases
 
@@ -77,24 +142,59 @@ Each phase ends with a gate: acceptance met, `npm run check` + `npm run e2e` gre
 
 | Phase | Scope | Gate |
 |---|---|---|
-| **1: Ship and ocean** | Gerstner ocean (Fresnel sapphire → turquoise, sun specular, env reflection), CPU buoyancy, sky + 2–4 clouds, sun + HDRI + tone mapping, quality profiles, **persistent SoundToggle** (localStorage, guarded), **canvas error boundary** (Retry + /lite), **Nav stubs** dispatching NAVIGATE + Text version link, **full /lite from content**. Greybox ship until the real model lands. | Owner approves the arrival look; ship rides waves without clipping |
-| **2: Helm and sail reveal** | Real/rigged ship objects (`Wheel`, `Sail_*` with `Unfurl` key, `Rope_*`), ropes → unfurl → billow, cues at labels, reduced-motion variant (crossfade cuts) | Ship still; no camera jump; skip safe; owner approves feel |
-| **3: Tech constellation** | Instanced icon planes with cyan Fresnel, dissolve-in, layout per group, hover/tap + mirrored DOM list, TechPanel, Set Sail | Only `showcase: "constellation"` techs with a usage text render; keyboard reachable |
-| **4: Sailing and soundscape** | Route spline + stations, setSail acceleration, wake + foam, icons recede, layered audio, `travel` between any stations, optional bloom (measured) | Nav works from every state; hidden tab pauses everything |
+| **1: Ship and ocean** | Spectrum-driven Gerstner ocean (owner palette: Deep water #123D69, Main ocean #087FAD, Sunlit water #27B7C5, Sky reflection #80B8E8; Schlick Fresnel F0 0.02, GGX sun, PMREM sky reflection, aerial haze), CPU buoyancy, sky + 2–4 clouds, sun + HDRI + tone mapping, quality profiles, **persistent SoundToggle** (localStorage, guarded), **canvas error boundary** (Retry + /lite), **Nav stubs** dispatching NAVIGATE + Text version link, **full /lite from content**. **Revised opening:** arrival shows only the ship + **Begin Voyage** (rename "Take the helm", event `BEGIN_VOYAGE`), nav collapsed into a menu icon + sound icon; remove the visible hero name/identity from arrival (keep `<title>`, metadata, visually hidden `<h1>`). Begin Voyage still plays the existing glide until Phase 2 replaces it. | Owner approves the arrival look; ship rides waves without clipping; arrival shows no intro/icons/panels |
+| **2: Helm, intro and sail reveal** | **Blender:** split the wheel (pivot at hub), furled → open sails (`Sail_*` with an `Unfurl` key, or the rolled-sail fallback), `Rope_*`; the Pinnace has none of these separated. **Order:** **2a camera interactivity** (orbit, glide starting from the orbit pose, look-around; no Blender dependency) → **2b wheel turning** (stand-in first, the real wheel after the Blender split) → **2c sail reveal**. **Code:** state machine update (`REVEAL_START`; `enteringHelm`/`intro` already exist since Phase 1); `enteringHelm` auto-played glide to the helm (exists); intro panel; Observer reveal controller; scrubbed `sailReveal` timeline with labels `ropesTight` / `haul` / `unfurl` / `catchWind` / `iconsAppear`; **placeholder icon hook** (a few cyan points) so the hand-off is testable before Phase 3; first-forward-crossing cues + velocity-driven rustle loop; Unfurl button + keys; reduced-motion variant; `endPose()`/`reset()` on every sequence; ship-relative camera. | See Phase 2 acceptance below |
+| **3: Tech constellation** | **Starts only after the Phase 2 gate.** Instanced icon planes with cyan Fresnel plug into the `iconsAppear` hook; layout per group; hover/tap + mirrored DOM list, enabled only in `techExplore`; TechPanel; Set Sail | Only `display: "constellation"` techs with a usage text render; keyboard reachable |
+| **4: Sailing and soundscape** | Route spline + stations, setSail acceleration, wake + foam, icons recede, **follow camera + mode switching in `travel`**, layered audio, `travel` between any stations (NAVIGATE from `arrival`/`intro`/`sailReveal` applies end poses first), optional bloom (measured) | Nav works from every state; hidden tab pauses everything |
 | **5: Learning journey** | Markers from `journey.ts` by kind, panels, next/prev | Adding a data entry adds a marker with no code change |
-| **6: Ports and contact** | Grand Prix Pier (APEX F1, recorded preview video, not a live iframe), Twin Quays (ReConnect), optional third dock, Captain's Log board for the rest; docking; contact horizon + copy-email; Restart. Record APEX F1 preview footage. | No invented facts; contact one click from anywhere |
+| **6: Ports and contact** | Grand Prix Pier (APEX F1, recorded preview video, not a live iframe), Twin Quays (ReConnect), optional third dock, Captain's Log board for the rest; docking; contact horizon + copy-email; Restart. Record APEX F1 preview footage. **Contact horizon is a golden-hour sunset** (warm sky, cream sails lit gold): the voyage runs midday (arrival) → sunset (contact), so `SUN`, sky colours and fog become time-of-day parameters tweened along the route. The sunset sky uses Poly Haven **"kloppenheim_06_puresky"** (CC0), prepared like the midday sky (sharp LDR band backdrop + 1K HDR environment). | No invented facts; contact one click from anywhere |
 | **7: Release** | Device profiling, asset budget, WebGL context-loss recovery, SEO/OG, a11y audit, cross-browser (Chromium, WebKit, Firefox, real iOS), Lighthouse, Vercel production | Targets met or gaps documented; owner sign-off |
+
+### Phase 2 acceptance
+
+| # | Check | How |
+|---|---|---|
+| 1 | Arrival shows no intro, icons or panels; Begin Voyage is the only button (plus menu/sound icons) | Playwright: visible elements, `data-exp-state="arrival"` |
+| 2 | Begin Voyage starts one continuous glide; the ship doesn't move forward | e2e state sequence; ship x/z unchanged (unit); visual review |
+| 3 | Intro appears only after the glide lands | e2e: hidden in `enteringHelm`, visible in `intro` |
+| 4 | Scroll/swipe starts the reveal; leftover momentum doesn't | Vitest: 400 ms guard; e2e: `page.mouse.wheel` in `intro` → `sailReveal` |
+| 5 | Icons appear only as the sail opens | Vitest: icon opacity 0 before `iconsAppear`, > 0 after |
+| 6 | Touch, Unfurl button and keys work | Playwright mobile profile with a touch swipe; button and keyboard paths |
+| 7 | Reduced motion | e2e with `reducedMotion: "reduce"`: cuts, button-only unfurl |
+| 8 | Repeated input and interruption | Vitest: double Begin, skip during glide and during reveal, scrubbing back and forth, NAVIGATE and RESTART mid-reveal. One completion each, no stray cues |
+| 9 | Accessibility | Keyboard-reachable everything; intro is DOM; axe passes; focus moves to intro |
+| 10 | Direct navigation from `arrival`/`intro`/`sailReveal` ends consistent | Vitest on end poses (sail open, camera mode) |
+| 11 | Performance | Provisional targets on the MacBook Air + owner's phone(s); not claimed until measured |
+| 12 | Orbit limits hold | Vitest: orbit controller clamps azimuth ±60°, elevation 5–35°, never below the water, no zoom |
+| 13 | The glide starts from the orbit pose without a jump | Vitest: first glide frame = last orbit pose (position/target within ε) |
+| 14 | Momentum guard | Vitest on the Observer reveal controller: input within 400 ms of enabling is ignored; scroll during `enteringHelm` does nothing |
+| 15 | A wheel drag never triggers the reveal | e2e: drag on the wheel in `intro` → still `intro`, wheel rotated |
+| 16 | Keyboard/button paths | e2e: Begin Voyage and Skip by keyboard for the glide; wheel DOM mirror + ←/→ |
+| 17 | Reduced-motion variants | e2e with `reducedMotion: "reduce"`: no orbit inertia, no look-around, glide as an automatic crossfade, wheel spin without momentum |
 
 Parallel tracks: **A** art (ship rigging, harbor/landmarks, icon atlas), **B** audio (sourcing, licensing, mastering), **C** content (owner writes descriptions). Phases 5 and 6a can run in parallel after Phase 4.
 
 ## Content plan
 
-- **Opening:** name "Kaushal Reddy"; identity "Computer Science Engineering student & developer · Anurag University, Hyderabad"; tagline pending. Options: "Building beyond the horizon." (recommended), "Engineering ideas into experiences.", "Exploring the intersection of code and creativity.", "Charting a course from idea to interface.", "Steady at the helm of new ideas."
+- **Intro (shown at the helm, not at arrival):** name "Kaushal Reddy"; identity "Computer Science Engineering student & developer · Anurag University, Hyderabad"; tagline pending (candidates: "Building beyond the horizon." (recommended), "Engineering ideas into experiences."); introduction paragraph pending (owner writes it; facts-only draft: "Computer Science and Engineering student at Anurag University, Hyderabad, graduating in 2027."); résumé link optional/pending.
 - **Tech groups** (constellation / panel-only): frontend React, Next.js, Tailwind CSS / HTML, CSS · backend Node.js, Express · data MongoDB, MySQL, Firebase · languages Python, Java, C++ / C · tools Git/GitHub / Linux, Windows, Vercel. No mastery levels; panels show usage, contexts (coursework/project/hackathon), linked projects. TypeScript: pending owner decision (GitHub reports it as the main language of all listed repos).
 - **Journey markers by kind:** education = lighthouse; hackathon participation = flag buoy; team lead = captain's pennant (only if confirmed); achievement/ranking = bell buoy with gold pennant (only if confirmed); growth = beacon. Entries: B.Tech start (year pending), Hack-Attack, Swecha, GeeksforGeeks, Techxcelerate, Code-Beats Top 10 at Techxcelerate, CGPA 8.52/10 (as-of pending), graduation 2027.
 - **Projects (order):** 1 APEX F1 (flagship; repo description lists the vision, verify features), 2 ReConnect (Problem / Solution / Implemented / Planned / Stack / Links), 3 optional pick from MindChain, Healio, Grant Agent System after repo review. Captain's Log: TerraPULSE and the rest. CollaborED, FraudSHIELD, Migrant Health hidden until repo/demo links exist.
 
 ## Audio
+
+Opening timeline:
+
+| Moment | Sound | Rule |
+|---|---|---|
+| Arrival | Ocean bed prepared, **silent** | Nothing before a gesture; Begin Voyage unlocks audio |
+| Begin Voyage | Ocean fades in (2 s); one soft wheel/rigging creak during the glide | Once per run |
+| Intro | Ocean only, low | Text stays the focus |
+| Sail reveal | Pulley at `ropesTight`, rope tension at `haul`, canvas-rustle loop with volume following scroll speed (silent when still), wind gust at `catchWind` | Cues fire on the **first forward crossing** of a label only; scrubbing back never plays them, and re-crossing never replays them |
+| Icons | **One** group shimmer at `iconsAppear` | Never per icon |
+| Set Sail/voyage | Wind and water beds rise with speed; wake loop | As below |
+
+Intro and reveal cues preload during `enteringHelm`; if they aren't ready ~2 s after the intro shows, the reveal runs silent. Skip/NAVIGATE cancels pending one-shots and fades the rustle to 0; RESTART stops everything and returns to the silent arrival.
 
 Cue map: ocean + wind beds (start on first gesture), wheelCreak, hullCreak (random, never during cinematics), ropeTension/pulley, sailUnfurl, windGust, techAppear (one for the group), ui.select, wake loop (scales with speed), discover, dockRope/dockBump, horizon pad. Preload each stage's cues before it starts (play silent after ~2 s timeout); loops pre-started at volume 0 and faded. Sync validated perceptually (screen recordings on reference devices + dev timing overlay). Formats: `.webm` (Opus) + `.m4a` fallback. Mute persisted; nothing before first gesture; iOS silent-switch note on the toggle.
 
@@ -108,20 +208,28 @@ Cue map: ocean + wind beds (start on first gesture), wheelCreak, hullCreak (rand
 | Ship textures | 2K | 1K + LOD |
 | Ocean | 6 waves + foam | 3–4 waves |
 | Postprocessing | selective bloom + SMAA | none |
-| Initial download | ≤ ~8 MB | ≤ ~5 MB |
+| Initial download | ~12.2 MB measured (provisional; was ≤ ~8 MB) | ~11.8 MB measured (provisional; was ≤ ~5 MB) |
 
-Hero text is DOM (LCP target < 2.5 s). Every 3D interaction has a DOM mirror; Esc closes panels; focus trapped in panels; reduced motion = cuts/fades; WCAG AA contrast; 44 px touch targets; `/lite` has all content.
+Arrival paints the sky colour and the Begin Voyage button immediately (DOM), before the 3D bundle loads. Every 3D interaction has a DOM mirror; Esc closes panels; focus trapped in panels; reduced motion = cuts/fades; WCAG AA contrast; 44 px touch targets; `/lite` has all content.
 
 ## Asset pipeline
 
-```bash
-npx @gltf-transform/cli@4.5.1 optimize assets-src/<name>.glb public/models/<name>.glb --compress meshopt --texture-compress ktx2
-```
+Exact commands live in `ASSETS.md` (Meshopt geometry + **ETC1S** KTX2 textures; the one-shot `optimize --texture-compress ktx2` default UASTC encoding of the normal maps was too slow, see the Phase 1 report). KTX2 needs `toktx` (KTX-Software 4.4.2 macOS arm64 `.pkg` from the Khronos GitHub release; not on Homebrew). Verify with `toktx --version`. Runtime: copy the Basis transcoder from `three/examples/jsm/libs/basis` to `public/basis/` and register `KTX2Loader` via `useGLTF`'s extendLoader. Fallback without toktx: `--texture-compress webp`.
 
-KTX2 needs `toktx` (KTX-Software 4.4.2 macOS arm64 `.pkg` from the Khronos GitHub release; not on Homebrew). Verify with `toktx --version`. Runtime: copy the Basis transcoder from `three/examples/jsm/libs/basis` to `public/basis/` and register `KTX2Loader` via `useGLTF`'s extendLoader. Fallback without toktx: `--texture-compress webp`.
+Ship: **Poly Haven "Ship Pinnace"** (CC0). Its 7 meshes are merged by material, with no armature and no shape keys; the wheel and sails need the Phase 2 Blender work. Blender is installed at `/Applications/Blender.app` (not on PATH; can run headless with `--background --python`).
 
-Ship: owner will build in Blender or choose a free model (licence must allow web use: CC0/CC-BY; needs separate wheel and sail objects).
+## Risks added by the revised opening
+
+| Risk | Severity / likelihood | Mitigation |
+|---|---|---|
+| Visitors don't realise they should scroll | Medium / High | Hint with subtle motion, Unfurl button, auto-commit above 85% |
+| Trackpad momentum / Magic Mouse quirks | Medium / Medium | Normalised and clamped deltas, 400 ms guard, tested on the owner's trackpad |
+| Mobile pull-to-refresh / bounce | Medium / Medium | `overscroll-behavior` and `touch-action` scoped to intro/reveal |
+| Furled-sail asset work | High / High | Rolled-sail fallback; scripted Blender |
+| One extra click before recruiters see the name | Medium / Medium | Menu icon at arrival, `/lite`, name in title/metadata |
+| Cue stutter when scrubbing | Low / Medium | First-forward-crossing rule; rustle is volume-driven, not retriggered |
+| Observer touch behaviour on iOS Safari | Medium / Medium | Verified on a real iPhone at the Phase 2 gate |
 
 ## Pending from the owner
 
-Tagline · B.Tech start year · CGPA as-of semester · per hackathon: date, organiser, role, team, project · Code-Beats: team or project, Top 10 of how many · tech usage sentences + linked projects · TypeScript yes/no · third project · APEX F1 / ReConnect implemented vs planned, live URLs, screenshots/video · contact email, LinkedIn, résumé · GitHub repo name + commit email · install KTX-Software · reference test phones · ship model.
+Revised-opening defaults to confirm: arrival menu + sound icons (vs strictly one button), reversible sail before commit · introduction paragraph · résumé PDF · Tagline · B.Tech start year · CGPA as-of semester · per hackathon: date, organiser, role, team, project · Code-Beats: team or project, Top 10 of how many · tech usage sentences + linked projects · TypeScript yes/no · third project · APEX F1 / ReConnect implemented vs planned, live URLs, screenshots/video · contact email, LinkedIn, résumé · GitHub repo name + commit email · reference test phones.

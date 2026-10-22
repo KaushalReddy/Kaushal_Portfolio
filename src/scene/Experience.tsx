@@ -1,56 +1,98 @@
 "use client";
 
-import { Suspense, useEffect, useRef } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useGLTF, useProgress } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import gsap from "gsap";
 import type { Group } from "three";
 import { audio } from "@/audio/audio";
 import { Director } from "@/experience/director";
-import { HELM_CAMERA } from "@/experience/sequences/helmToMast";
-import { useExp } from "@/experience/store";
+import { ARRIVAL_CAMERA } from "@/experience/sequences/enteringHelm";
+import { profileOf, useExp } from "@/experience/store";
+import { watchTabVisibility } from "@/experience/visibility";
 import { hasWebGL2 } from "@/lib/webgl";
 import { Controls } from "@/ui/Controls";
+import { ErrorScreen } from "@/ui/ErrorScreen";
 import { Fallback } from "@/ui/Fallback";
+import { Nav } from "@/ui/Nav";
 import { CameraRig } from "./CameraRig";
-import { Ship } from "./ship/Ship";
+import { CanvasBoundary } from "./CanvasBoundary";
+import { Environment } from "./environment/Environment";
+import { Ocean } from "./ocean/Ocean";
+import { DevOverlay, Governor, WarmUp } from "./Performance";
+import { COMPASS_URL, HELM_URL, LANTERN_URL } from "./ship/Helm";
+import { SHIP_URL, Ship } from "./ship/Ship";
+
+/** Feeds three's loading-manager progress (models, textures, sky) to the loading screen. */
+function LoadReporter() {
+  const progress = useProgress((s) => s.progress);
+  useEffect(() => useExp.getState().setLoadProgress(progress), [progress]);
+  return null;
+}
 
 export default function Experience() {
   const wheel = useRef<Group>(null);
-  const fallback = useExp((s) => s.state.name === "fallback");
+  const name = useExp((s) => s.state.name);
+  const profile = useExp((s) => profileOf(s));
+  // Arrival waits for shader warm-up (WarmUp), so the governor never sees compile hitches.
+  const [warm, setWarm] = useState(false);
+  const onWarm = useCallback(() => setWarm(true), []);
+  const paused = useExp((s) => s.paused);
 
   useEffect(() => {
     if (!hasWebGL2()) return useExp.getState().dispatch({ type: "NO_WEBGL" });
     audio.load();
     // ?test=fast runs every timeline 50× faster for end-to-end tests.
     if (new URLSearchParams(location.search).get("test") === "fast") gsap.globalTimeline.timeScale(50);
+    return watchTabVisibility();
   }, []);
 
-  if (fallback) return <Fallback />;
+  // A failed load stays cached by the loader; drop it so Retry fetches again.
+  useEffect(() => {
+    if (name === "error")
+      for (const url of [SHIP_URL, HELM_URL, COMPASS_URL, LANTERN_URL]) useGLTF.clear(url);
+    if (name === "error") setWarm(false); // eslint-disable-line react-hooks/set-state-in-effect -- reset for Retry
+  }, [name]);
+
+  if (name === "fallback") return <Fallback />;
 
   return (
     <>
-      <div className="fixed inset-0">
-        <Canvas
-          dpr={[1, 2]}
-          camera={{ fov: 45, near: 0.1, far: 500, position: HELM_CAMERA.position.toArray() }}
+      <LoadReporter />
+      {name === "error" ? (
+        <ErrorScreen />
+      ) : (
+        // At the helm: mild contrast and a subtle vignette (CSS: no GPU post pass; see the Phase 1 report on AO cost).
+        <div
+          className={`fixed inset-0 transition-[filter] duration-1000 ${name === "intro" ? "contrast-[1.06] saturate-[1.04]" : ""}`}
         >
-          <color attach="background" args={["#9fd3f5"]} />
-          <fog attach="fog" args={["#cfe9fb", 60, 220]} />
-          <hemisphereLight args={["#dff1ff", "#1b4f7a", 0.9]} />
-          <directionalLight position={[20, 30, 10]} intensity={2.2} />
-          {/* shortcut: flat placeholder sea, replaced by the Gerstner ocean shader in Phase 1. */}
-          <mesh rotation-x={-Math.PI / 2} position-y={-0.3}>
-            <planeGeometry args={[500, 500]} />
-            <meshStandardMaterial color="#1f6fa8" roughness={0.3} />
-          </mesh>
-          <Suspense fallback={null}>
-            <Ship wheelRef={wheel} />
-            <CameraRig />
-            <Director wheel={wheel} />
-          </Suspense>
-        </Canvas>
-      </div>
+          <CanvasBoundary>
+            <Canvas
+              dpr={profile.dpr}
+              frameloop={paused ? "never" : "always"}
+              shadows={profile.shadows}
+              camera={{ near: 0.5, far: 50000, position: ARRIVAL_CAMERA.position.toArray() }}
+            >
+              <Governor />
+              <Suspense fallback={null}>
+                <Environment />
+                <Ocean />
+                <Ship wheelRef={wheel} />
+                <CameraRig />
+                <WarmUp onReady={onWarm} />
+                {warm && <Director wheel={wheel} />}
+              </Suspense>
+            </Canvas>
+          </CanvasBoundary>
+        </div>
+      )}
+      <div
+        aria-hidden
+        className={`pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(20,12,4,0.32)_100%)] transition-opacity duration-1000 ${name === "intro" ? "opacity-100" : "opacity-0"}`}
+      />
+      <Nav />
       <Controls />
+      {process.env.NODE_ENV !== "production" && <DevOverlay />}
     </>
   );
 }
