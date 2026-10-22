@@ -27,6 +27,7 @@ const carry = new Matrix4();
 const onShip = new Vector3();
 const target = new Vector3();
 const base = new Vector3();
+const aimAt = new Vector3();
 const gaze = new Vector3();
 const right = new Vector3();
 const UP = new Vector3(0, 1, 0);
@@ -36,8 +37,10 @@ export function CameraRig() {
     // On deck the camera rides with the hull, so the wheel holds its place in frame while the ship bobs.
     carry.multiplyMatrices(shipPose, restInverse);
     orbitAround(rig.position, rig.orbit.az, rig.orbit.el, base);
+    // The aim point swings round with the camera (azimuth only), so the ship stays framed as at arrival.
+    orbitAround(rig.target, rig.orbit.az, 0, aimAt);
     camera.position.lerpVectors(base, onShip.copy(base).applyMatrix4(carry), rig.anchor);
-    target.lerpVectors(rig.target, onShip.copy(rig.target).applyMatrix4(carry), rig.anchor);
+    target.lerpVectors(aimAt, onShip.copy(aimAt).applyMatrix4(carry), rig.anchor);
     if (rig.look.yaw || rig.look.pitch) {
       gaze.subVectors(target, camera.position);
       right.crossVectors(gaze, UP).normalize();

@@ -1,5 +1,5 @@
 import { MathUtils, Vector3 } from "three";
-import { ARRIVAL_CAMERA } from "@/experience/sequences/enteringHelm";
+import { ARRIVAL_CAMERA } from "@/experience/sequences/cameras";
 
 // The visitor's camera and wheel layers (docs/PLAN.md "Interactive helm"). Pure state + step functions, no DOM:
 // Interaction.tsx feeds pointer input and steps them in useFrame; CameraRig sums the camera layers; unit-tested.
@@ -8,16 +8,17 @@ const DEG = Math.PI / 180;
 /** Angle wrapped to (-π, π]. */
 export const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** Orbit pivot: the ship's centre at the waterline (rest-world). */
-export const ORBIT_PIVOT = new Vector3(0, 0, -6);
-/** Full 360° around the ship (owner decision 2026-10-22, was ±60°); elevation stays above the water. */
-export const ORBIT_LIMITS = { minElevation: 5 * DEG, maxElevation: 35 * DEG };
+/**
+ * Orbit pivot: the middle of the ship at the waterline (rest-world), from the model's bounds: hull and masts span
+ * z -18.9…13, the bowsprit reaches 20.9. The orbit swings the camera and its aim point (ARRIVAL_CAMERA.target) about
+ * it together, so the ship keeps the arrival framing's composition from every side.
+ */
+export const ORBIT_PIVOT = new Vector3(0, 0, -1);
+/** Full 360° around the ship (owner decision 2026-10-22, was ±60°); elevation 5–40°, always above the water. */
+export const ORBIT_LIMITS = { minElevation: 5 * DEG, maxElevation: 40 * DEG };
 /** Elevation of the arrival framing above the pivot (≈ 14°); orbit elevation offsets are relative to it. */
-// A function, not a constant: enteringHelm.ts imports this module, so ARRIVAL_CAMERA is not ready at load time.
-export function arrivalElevation() {
-  const d = ARRIVAL_CAMERA.position.clone().sub(ORBIT_PIVOT);
-  return Math.atan2(d.y, Math.hypot(d.x, d.z));
-}
+const arrivalOffset = ARRIVAL_CAMERA.position.clone().sub(ORBIT_PIVOT);
+export const ARRIVAL_ELEVATION = Math.atan2(arrivalOffset.y, Math.hypot(arrivalOffset.x, arrivalOffset.z));
 
 /** `p` swung around the pivot by `az` (about the vertical) and raised by `el`, keeping its distance. */
 export function orbitAround(p: Vector3, az: number, el: number, out: Vector3) {
@@ -38,8 +39,8 @@ export function orbitAround(p: Vector3, az: number, el: number, out: Vector3) {
 const clampEl = (e: number) =>
   MathUtils.clamp(
     e,
-    ORBIT_LIMITS.minElevation - arrivalElevation(),
-    ORBIT_LIMITS.maxElevation - arrivalElevation(),
+    ORBIT_LIMITS.minElevation - ARRIVAL_ELEVATION,
+    ORBIT_LIMITS.maxElevation - ARRIVAL_ELEVATION,
   );
 
 /** Arrival orbit: drag → target angles; the view follows damped and coasts on release (inertia). No zoom. */
@@ -85,9 +86,17 @@ export const orbit = {
     this.el += (this.targetEl - this.el) * f;
   },
   /** The current pose for the glide to start from; the orbit layer is then zero (the glide owns the path). */
-  /** The current pose for the glide to start from; the orbit layer is then zero (the glide owns the path). */
+  /**
+   * The pose and its rates for the glide to start from (the glide then owns the camera; the orbit layer goes to zero).
+   * The view eases towards the targets at 10/s (see step), so that gap × 10 is how fast the camera is moving now.
+   */
   take() {
-    const pose = { az: wrap(this.az), el: this.el }; // unwinds the short way round
+    const pose = {
+      az: wrap(this.az),
+      el: this.el,
+      vAz: (this.targetAz - this.az) * 10,
+      vEl: (this.targetEl - this.el) * 10,
+    };
     this.reset();
     return pose;
   },
@@ -149,7 +158,6 @@ export const look = {
 // Wheel physics: a gentle spring back to centre with light damping (ζ ≈ 0.65), critically damped with reduced motion.
 const SPRING = 1.5;
 const DAMPING = 1.6;
-const CREAK = { minSpeed: 0.8, travel: 0.7, minGap: 0.4 };
 
 /**
  * The visitor's spin of the inner wheel group (rotation.z). From the helm the camera looks along +z, so a positive
@@ -160,8 +168,6 @@ export const spin = {
   vel: 0,
   dragging: false,
   last: 0,
-  travelled: 0,
-  lastCreak: -Infinity,
   /** `screenAngle`: pointer angle around the hub's screen position, counter-clockwise, radians. */
   grab(screenAngle: number) {
     this.dragging = true;
@@ -183,32 +189,34 @@ export const spin = {
     if (reduced) this.angle += 0.35 * dir;
     else this.vel += 2.5 * dir;
   },
-  /** Advances the spring; returns true when a creak should play (rate-limited by angular speed and travel). */
-  step(dt: number, now: number, reduced: boolean) {
-    if (!this.dragging && reduced) {
+  /** Advances the spring (and, while held, lets the measured speed fall when the pointer pauses). */
+  step(dt: number, reduced: boolean) {
+    if (this.dragging) this.vel *= Math.exp(-dt * 6);
+    else if (reduced) {
       // Reduced motion: no momentum or overshoot, just an eased return to centre.
       this.vel = 0;
       this.angle *= Math.exp(-dt * 0.8);
-    } else if (!this.dragging) {
+    } else {
       this.vel += (-SPRING * this.angle - DAMPING * this.vel) * dt;
       this.angle += this.vel * dt;
     }
-    const speed = Math.abs(this.vel);
-    this.travelled += speed * dt;
-    if (speed > CREAK.minSpeed && this.travelled > CREAK.travel && now - this.lastCreak > CREAK.minGap) {
-      this.travelled = 0;
-      this.lastCreak = now;
-      return true;
-    }
-    if (speed < CREAK.minSpeed) this.travelled = 0;
-    return false;
   },
   reset() {
-    this.angle = this.vel = this.travelled = 0;
+    this.angle = this.vel = 0;
     this.dragging = false;
-    this.lastCreak = -Infinity;
   },
 };
+
+/**
+ * The turning wheel's creak (a continuous loop): silent at rest, louder and higher as the wheel turns faster, so a
+ * fast spin sounds like a fast spin instead of one sound repeated. Angular speed in rad/s.
+ */
+export function creakFor(speed: number) {
+  return {
+    volume: 0.5 * MathUtils.smoothstep(speed, 0.15, 5),
+    rate: 0.75 + 0.5 * MathUtils.smoothstep(speed, 0, 6),
+  };
+}
 
 export function resetControls() {
   orbit.reset();

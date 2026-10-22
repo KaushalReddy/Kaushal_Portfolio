@@ -50,7 +50,9 @@ test("skip lands the camera, fires no unreached cues and dispatches once", () =>
   expect(state()).toBe("intro");
   expect(seqDone()).toHaveLength(1);
   expect(audio.play).not.toHaveBeenCalled();
-  expect(rig.target.y).toBeCloseTo(HELM_CAMERA.target.y); // the replayed onUpdate ran
+  // The replayed onUpdate ran: aimed down the helm's line of sight.
+  const aim = rig.target.clone().sub(rig.position).normalize();
+  expect(aim.angleTo(HELM_CAMERA.target.clone().sub(HELM_CAMERA.position))).toBeLessThan(1e-6);
   expect(rig.position.distanceTo(HELM_CAMERA.position)).toBeLessThan(1e-6);
   expect(rig.fov).toBeCloseTo(HELM_CAMERA.fov);
   expect(rig.anchor).toBe(1); // on deck: carried by the ship

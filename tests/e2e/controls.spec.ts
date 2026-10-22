@@ -10,6 +10,23 @@ test.use({ viewport: { width: 480, height: 320 } });
 async function toHelm(page: Page) {
   await page.getByRole("button", { name: "Begin Voyage" }).click();
   await expect(state(page)).toHaveAttribute("data-exp-state", "intro");
+  // ?test=fast finishes the glide within a frame or two; on software WebGL the camera is drawn at the helm only a
+  // few (slow) frames later. Wait until the wheel is on screen at helm size before aiming at it.
+  await expect.poll(() => read(page, "wheelOnScreen().radius")).toBeGreaterThan(60);
+  // …and holds still there across rendered frames (software WebGL draws a frame every second or so, so two quick
+  // reads in a row can come from the same frame).
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const helm = (window as unknown as { __helm: { wheelOnScreen: () => { x: number; y: number } } })
+          .__helm;
+        const a = helm.wheelOnScreen();
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+        const b = helm.wheelOnScreen();
+        return Math.hypot(a.x - b.x, a.y - b.y);
+      }),
+    )
+    .toBeLessThan(3);
 }
 
 async function drag(page: Page, from: [number, number], to: [number, number]) {

@@ -1,7 +1,16 @@
 import { Vector3 } from "three";
 import { beforeEach, expect, test } from "vitest";
 import { ARRIVAL_CAMERA } from "@/experience/sequences/enteringHelm";
-import { LOOK_LIMITS, ORBIT_PIVOT, look, orbit, orbitAround, resetControls, spin } from "./controls";
+import {
+  LOOK_LIMITS,
+  ORBIT_PIVOT,
+  creakFor,
+  look,
+  orbit,
+  orbitAround,
+  resetControls,
+  spin,
+} from "./controls";
 
 const DEG = Math.PI / 180;
 const frames = (n: number, f: (i: number) => void) => Array.from({ length: n }, (_, i) => f(i));
@@ -13,7 +22,7 @@ const pose = () => orbitAround(ARRIVAL_CAMERA.position, orbit.az, orbit.el, new 
 
 beforeEach(resetControls);
 
-test("orbit goes all the way round, clamps elevation to 5–35°, never zooms and never goes below the water", () => {
+test("orbit goes all the way round, clamps elevation to 5–40°, never zooms and never goes below the water", () => {
   const r0 = ARRIVAL_CAMERA.position.distanceTo(ORBIT_PIVOT);
   for (const [dx, dy] of [
     [5000, 5000],
@@ -29,9 +38,9 @@ test("orbit goes all the way round, clamps elevation to 5–35°, never zooms an
     expect(Math.abs(orbit.az)).toBeGreaterThan(2 * Math.PI); // past a full turn: no azimuth limit
     const p = pose();
     expect(elevation(p)).toBeGreaterThanOrEqual(5 * DEG - 1e-6);
-    expect(elevation(p)).toBeLessThanOrEqual(35 * DEG + 1e-6);
+    expect(elevation(p)).toBeLessThanOrEqual(40 * DEG + 1e-6);
     expect(p.distanceTo(ORBIT_PIVOT)).toBeCloseTo(r0, 6); // no zoom
-    expect(p.y).toBeGreaterThan(4); // well above the highest crests
+    expect(p.y).toBeGreaterThan(3); // well above the highest crests (~1.5 m)
   }
 });
 
@@ -76,9 +85,9 @@ test("a wheel drag spins it with momentum, then it springs back to centre", () =
   frames(10, (i) => spin.drag(-(i + 1) * 0.1, 1 / 60)); // clockwise on screen, 6 rad/s
   expect(spin.angle).toBeCloseTo(1, 6);
   spin.release(false);
-  frames(30, (i) => spin.step(1 / 60, i / 60, false));
+  frames(30, () => spin.step(1 / 60, false));
   expect(spin.angle).toBeGreaterThan(1.2); // kept turning
-  frames(900, (i) => spin.step(1 / 60, 1 + i / 60, false));
+  frames(900, () => spin.step(1 / 60, false));
   expect(Math.abs(spin.angle)).toBeLessThan(0.02);
 });
 
@@ -87,8 +96,8 @@ test("reduced motion: the wheel follows the drag but has no momentum or overshoo
   frames(10, (i) => spin.drag(-(i + 1) * 0.1, 1 / 60));
   spin.release(true);
   let prev = spin.angle;
-  frames(600, (i) => {
-    spin.step(1 / 60, i / 60, true);
+  frames(600, () => {
+    spin.step(1 / 60, true);
     expect(spin.angle).toBeLessThanOrEqual(prev); // only ever eases back
     expect(spin.angle).toBeGreaterThanOrEqual(0); // never past centre
     prev = spin.angle;
@@ -97,23 +106,21 @@ test("reduced motion: the wheel follows the drag but has no momentum or overshoo
 
 test("the keyboard mirror turns the wheel both ways, with and without reduced motion", () => {
   spin.turn(1, false);
-  frames(20, (i) => spin.step(1 / 60, i / 60, false));
+  frames(20, () => spin.step(1 / 60, false));
   expect(spin.angle).toBeGreaterThan(0.3);
   resetControls();
   spin.turn(-1, true);
   expect(spin.angle).toBeLessThan(-0.3);
 });
 
-test("creaks are rate-limited by angular speed", () => {
-  let creaks = 0;
-  spin.vel = 0.3; // too slow: never creaks
-  spin.dragging = true;
-  frames(600, (i) => (creaks += Number(spin.step(1 / 60, i / 60, false))));
-  expect(creaks).toBe(0);
-  spin.vel = 20; // very fast: at most one per 0.4 s
-  frames(120, (i) => (creaks += Number(spin.step(1 / 60, 10 + i / 60, false))));
-  expect(creaks).toBeGreaterThan(2);
-  expect(creaks).toBeLessThanOrEqual(5);
+test("the creak follows the wheel's speed: silent at rest, louder and higher the faster it turns", () => {
+  expect(creakFor(0).volume).toBe(0);
+  const levels = [0.5, 1, 2, 4, 8].map(creakFor);
+  for (let i = 1; i < levels.length; i++) {
+    expect(levels[i].volume).toBeGreaterThan(levels[i - 1].volume);
+    expect(levels[i].rate).toBeGreaterThanOrEqual(levels[i - 1].rate);
+  }
+  expect(creakFor(100).volume).toBeLessThanOrEqual(0.5); // capped: a hard spin is not a shriek
 });
 
 test("the glide unwinds the orbit the short way round", () => {

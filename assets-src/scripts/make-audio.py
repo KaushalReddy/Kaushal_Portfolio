@@ -136,9 +136,30 @@ def helm_creak(seconds=0.9):
     return np.stack([x, x], axis=1)
 
 
+def helm_creak_loop(seconds=4.0, fade=0.5):
+    """The wheel turning: a continuous soft creak (stick-slip pulses wandering 30–65 Hz through wood resonances),
+    seamless, for a loop whose loudness and pitch follow the wheel's angular speed at runtime."""
+    n = int((seconds + fade) * SR)
+    t = np.arange(n) / SR
+    rate = 30 + 35 * slow_noise(n, 0.35)
+    phase = np.cumsum(rate / SR)
+    pulses = np.zeros(n)
+    pulses[np.flatnonzero(np.diff(np.floor(phase)) > 0)] = 1.0
+    pulses *= (0.5 + 0.5 * slow_noise(n, 0.12)) * (0.7 + 0.3 * rng.random(n))
+    body = sum(g * band(pulses, f * 0.85, f * 1.15, 2) for f, g in [(360, 1.0), (790, 0.55), (1600, 0.2)])
+    x = band(body, None, 2400, 2)
+    f = int(fade * SR)
+    a = np.sqrt(np.linspace(0, 1, f))
+    x[:f] = x[:f] * a + x[-f:] * np.sqrt(1 - a**2)
+    x = x[:-f]
+    x = 0.5 * x / np.abs(x).max()
+    return np.stack([x, x], axis=1)
+
+
 if __name__ == "__main__":
     src, out_dir = sys.argv[1], Path(sys.argv[2])
     out_dir.mkdir(parents=True, exist_ok=True)
     write(out_dir / "ocean-bed.wav", ocean())
     write(out_dir / "gulls-bed.wav", gull_bed(src))
     write(out_dir / "helm-creak.wav", helm_creak())
+    write(out_dir / "helm-creak-loop.wav", helm_creak_loop())

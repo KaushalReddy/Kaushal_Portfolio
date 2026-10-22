@@ -2,16 +2,18 @@
 
 import { useEffect, type RefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
+import gsap from "gsap";
 import { Vector3, type Camera, type Object3D } from "three";
 import { audio } from "@/audio/audio";
 import { useExp } from "@/experience/store";
 import { reducedMotion } from "@/lib/motion";
 import { rig } from "./CameraRig";
-import { look, orbit, spin } from "./controls";
+import { creakFor, look, orbit, spin } from "./controls";
 
 /** Wheel radius to the handle tips (the 1.5 m wheel), for the grab test. */
 const WHEEL_RADIUS = 0.75;
 const hub = new Vector3();
+const creak = { volume: 0, rate: 1 };
 const rim = new Vector3();
 
 /** The wheel hub's position (px, y down) and on-screen radius; the grab area is that disc. */
@@ -129,7 +131,7 @@ export function Interaction({ wheel }: { wheel: RefObject<Object3D | null> }) {
     el.addEventListener("pointercancel", up);
     el.addEventListener("pointerleave", leave);
 
-    // ?test exposes the controllers to end-to-end tests (read-only use).
+    // ?test exposes the controllers to end-to-end tests and screenshot scripts (orbitTo poses the orbit directly).
     if (new URLSearchParams(location.search).has("test"))
       Object.assign(window, {
         __helm: {
@@ -137,6 +139,12 @@ export function Interaction({ wheel }: { wheel: RefObject<Object3D | null> }) {
           orbit: () => ({ az: orbit.az, el: orbit.el }),
           look: () => ({ yaw: look.yaw, pitch: look.pitch }),
           camera: () => camera().position.toArray(),
+          orbitTo: (az: number, el: number) => {
+            orbit.az = orbit.targetAz = az;
+            orbit.el = orbit.targetEl = el;
+            orbit.vAz = orbit.vEl = 0;
+          },
+          gsap,
           wheelOnScreen: () => {
             const r = el.getBoundingClientRect();
             const s = wheelOnScreen(wheel.current!, camera(), r.width, r.height);
@@ -158,7 +166,6 @@ export function Interaction({ wheel }: { wheel: RefObject<Object3D | null> }) {
   // Steps every layer before CameraRig reads them (mounted before it, so its frame callback runs first).
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.1);
-    const now = performance.now() / 1000;
     const reduced = reducedMotion();
     const name = useExp.getState().state.name;
     if (name === "arrival") {
@@ -169,7 +176,11 @@ export function Interaction({ wheel }: { wheel: RefObject<Object3D | null> }) {
     if (name === "intro") look.step(dt, reduced);
     rig.look.yaw = look.yaw;
     rig.look.pitch = look.pitch;
-    if (spin.step(dt, now, reduced)) audio.play("wheelCreak");
+    spin.step(dt, reduced);
+    // Damped, so the creak swells and fades with the wheel instead of stepping.
+    creak.volume += (creakFor(Math.abs(spin.vel)).volume - creak.volume) * (1 - Math.exp(-dt * 12));
+    creak.rate = creakFor(Math.abs(spin.vel)).rate;
+    audio.wheelTurning(creak.volume, creak.rate);
     const inner = wheel.current?.getObjectByName("WheelSpin"); // the inner group: the visitor's (outer: GSAP's nudge)
     if (inner) inner.rotation.z = spin.angle;
   });
