@@ -80,6 +80,26 @@ test("look-around stays within ±12° / ±6°, eases back to centre when idle, a
   expect([look.yaw, look.pitch]).toEqual([0, 0]);
 });
 
+test("the gaze holds when the mouse leaves the window and eases (never jolts) when it comes back", () => {
+  look.point(-1, 0); // looking left
+  frames(120, () => look.step(1 / 60, false));
+  look.leave();
+  frames(600, () => look.step(1 / 60, false)); // 10 s away: keeps its aim, no drift back to the helm
+  expect(look.yaw).toBeCloseTo(-LOOK_LIMITS.yaw, 4);
+  // Re-entering at the far edge leaps the target across the whole range; the view starts from rest and stays gentle.
+  look.point(1, 0);
+  const speeds: number[] = [];
+  frames(120, () => {
+    const before = look.yaw;
+    look.step(1 / 60, false);
+    speeds.push(Math.abs(look.yaw - before) * 60);
+  });
+  // Ramps up from rest (exponential damping started at its peak speed: the jolt).
+  expect(speeds[0]).toBeLessThan(0.25 * Math.max(...speeds));
+  expect(Math.max(...speeds)).toBeLessThan(45 * DEG); // a 24° swing peaks well under 45°/s
+  expect(look.yaw).toBeGreaterThan(0.9 * LOOK_LIMITS.yaw);
+});
+
 test("a wheel drag spins it with momentum, then it springs back to centre", () => {
   spin.grab(0);
   frames(10, (i) => spin.drag(-(i + 1) * 0.1, 1 / 60)); // clockwise on screen, 6 rad/s

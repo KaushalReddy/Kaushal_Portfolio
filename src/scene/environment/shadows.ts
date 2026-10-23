@@ -59,11 +59,7 @@ export function snapToTexels(centre: Vector3, toLight: Vector3, texel: number, o
   const u = Math.round(centre.dot(right) / texel) * texel;
   const v = Math.round(centre.dot(up) / texel) * texel;
   const w = centre.dot(toLight);
-  return out
-    .copy(right)
-    .multiplyScalar(u)
-    .addScaledVector(up, v)
-    .addScaledVector(toLight, w);
+  return out.copy(right).multiplyScalar(u).addScaledVector(up, v).addScaledVector(toLight, w);
 }
 
 /** The light-space basis (right, up) used by `snapToTexels`, for tests. */

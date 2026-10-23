@@ -84,14 +84,14 @@ export function Governor() {
   return null;
 }
 
-/** Development only: quality step, ocean path and fps, top-left. Not rendered in production builds. */
+/** Development only (Experience renders it outside production): quality step (not the experience state), ocean, fps. */
 export function DevOverlay() {
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const id = setInterval(() => {
       const step = useExp.getState().step;
       if (el.current)
-        el.current.textContent = `step ${step} · ${STEP_NAMES[step]} · ocean ${oceanStatus.model} · ${perfStats.fps.toFixed(0)} fps${pinnedStep() !== null ? " · pinned" : ""}`;
+        el.current.textContent = `quality ${step} · ${STEP_NAMES[step]} · ocean ${oceanStatus.model} · ${perfStats.fps.toFixed(0)} fps${pinnedStep() !== null ? " · pinned" : ""}`;
     }, 500);
     return () => clearInterval(id);
   }, []);

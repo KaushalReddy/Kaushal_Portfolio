@@ -109,12 +109,20 @@ export const orbit = {
 export const LOOK_LIMITS = { yaw: 12 * DEG, pitch: 6 * DEG };
 const LOOK_IDLE_SECONDS = 2;
 
-/** Helm look-around: gaze offset (positive yaw = right, positive pitch = up), damped, back to centre when idle. */
+// Gaze spring rate (1/s): critically damped, so the view eases into a new aim from rest instead of jumping to full speed
+// when the target leaps (the mouse re-entering at an edge); a 12° swing peaks near 20°/s and settles in about a second.
+const LOOK_RATE = 4.5;
+
+/** Helm look-around: gaze offset (positive yaw = right, positive pitch = up), sprung, back to centre when idle. */
 export const look = {
   yaw: 0,
   pitch: 0,
   targetYaw: 0,
   targetPitch: 0,
+  vYaw: 0,
+  vPitch: 0,
+  /** The mouse left the window: hold the gaze where it is (no drift back) until it returns. */
+  away: false,
   /** Seconds of frame time since the last input (frame time, so a slow frame rate cannot expire it early). */
   idleFor: Infinity,
   /** Mouse: the pointer's position (-1…1 across the viewport, y down) points the gaze. */
@@ -122,6 +130,7 @@ export const look = {
     this.targetYaw = MathUtils.clamp(nx, -1, 1) * LOOK_LIMITS.yaw;
     this.targetPitch = -MathUtils.clamp(ny, -1, 1) * LOOK_LIMITS.pitch;
     this.idleFor = 0;
+    this.away = false;
   },
   /** Touch: dragging pulls the view (drag right looks left); a full-width drag covers the whole range. */
   drag(dx: number, dy: number, width: number, height: number) {
@@ -137,21 +146,24 @@ export const look = {
     );
     this.idleFor = 0;
   },
-  /** Pointer left the window: drift back now. */
-  idle() {
-    this.idleFor = Infinity;
+  /** Pointer left the window: keep looking where the visitor left off (no reset to the helm). */
+  leave() {
+    this.away = true;
   },
   step(dt: number, reduced: boolean) {
     if (reduced) return this.reset(); // no look-around with reduced motion
-    this.idleFor += dt;
+    if (!this.away) this.idleFor += dt;
     if (this.idleFor > LOOK_IDLE_SECONDS) this.targetYaw = this.targetPitch = 0;
-    const f = 1 - Math.exp(-dt * 3);
-    this.yaw += (this.targetYaw - this.yaw) * f;
-    this.pitch += (this.targetPitch - this.pitch) * f;
+    const k = LOOK_RATE;
+    this.vYaw += (k * k * (this.targetYaw - this.yaw) - 2 * k * this.vYaw) * dt;
+    this.vPitch += (k * k * (this.targetPitch - this.pitch) - 2 * k * this.vPitch) * dt;
+    this.yaw += this.vYaw * dt;
+    this.pitch += this.vPitch * dt;
   },
   reset() {
-    this.yaw = this.pitch = this.targetYaw = this.targetPitch = 0;
+    this.yaw = this.pitch = this.targetYaw = this.targetPitch = this.vYaw = this.vPitch = 0;
     this.idleFor = Infinity;
+    this.away = false;
   },
 };
 

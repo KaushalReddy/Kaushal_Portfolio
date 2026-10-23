@@ -110,7 +110,7 @@ export function Interaction({ wheel }: { wheel: RefObject<Object3D | null> }) {
       else idleCursor();
     };
     const leave = (e: PointerEvent) => {
-      if (e.pointerType === "mouse" && mode === "none") look.idle();
+      if (e.pointerType === "mouse" && mode === "none") look.leave();
     };
 
     // The page never scrolls (fixed canvas); drags on the canvas are the experience's, not the browser's.

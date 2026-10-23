@@ -5,7 +5,13 @@ export const profile: Profile = {
   identity: "Computer Science Engineering student & developer · Anurag University, Hyderabad",
   tagline: "Building beyond the horizon.",
   introduction:
-    "Welcome aboard! I’m Kaushal Reddy, a developer navigating the vast ocean of technology, one idea at a time. This interactive voyage represents my journey through code, creativity, and continuous learning — from the technologies that power my work to the projects that bring my ideas to life. Every destination reveals a part of who I am, what I build, and where I’m headed next. So, take the helm, explore the horizon, and let’s set sail.",
+    "I’m a Computer Science student and developer who enjoys exploring new technologies, solving problems, and building interactive experiences that turn ideas into practical projects.",
+  // Shown at the helm, top right (owner's wording, 2026-10-23); the first line is the label.
+  details: [
+    "Computer Science · Developer",
+    "B.Tech CSE · Anurag University",
+    "Hyderabad, India · Class of 2027",
+  ],
   education: {
     degree: "B.Tech, Computer Science Engineering",
     institution: "Anurag University",

@@ -1,13 +1,29 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-saira);
+  --font-serif: var(--font-baskerville);
+}
+
+@theme {
+  /* The intro's scroll cue: a slow drift and brighten, no bounce. */
+  --animate-cue: cue 2.4s ease-in-out infinite;
+  @keyframes cue {
+    0%,
+    100% {
+      opacity: 0.55;
+      translate: 0 -1px;
+    }
+    50% {
+      opacity: 1;
+      translate: 0 2px;
+    }
+  }
 }
 
 /* Sky colour behind the canvas so there is no flash before WebGL starts. */
 body {
   background: #4a6aa8; /* upper sky of the photographed backdrop */
   color: #0b2a45;
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-family: var(--font-saira), system-ui, sans-serif;
 }

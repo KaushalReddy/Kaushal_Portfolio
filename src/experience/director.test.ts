@@ -5,7 +5,7 @@ import { audio } from "@/audio/audio";
 import { rig } from "@/scene/CameraRig";
 import { orbit, orbitAround } from "@/scene/controls";
 import { skipSequence, startDirector } from "./director";
-import { ARRIVAL_CAMERA, HELM_CAMERA } from "./sequences/enteringHelm";
+import { ARRIVAL_CAMERA, HELM_CAMERA, welcomeTitle } from "./sequences/enteringHelm";
 import { initialState, type ExpEvent } from "./machine";
 import { useExp } from "./store";
 
@@ -141,4 +141,20 @@ test("the glide starts from the visitor's orbit pose without a jump", () => {
   const first = rig.position.clone();
   timeline().progress(0.25 / 60 / 4); // first frame at 60 fps (0.25 frame of 4 s timeline, eased)
   expect(rig.position.distanceTo(first)).toBeLessThan(0.05);
+});
+
+test("the welcome title rides the glide: shown mid-journey, gone before the landing, cleared by skip and restart", () => {
+  timeline().progress(0.05);
+  const early = welcomeTitle.opacity;
+  timeline().progress(0.45);
+  expect(welcomeTitle.opacity).toBeGreaterThan(0.99);
+  expect(welcomeTitle.opacity).toBeGreaterThan(early);
+  timeline().progress(0.995);
+  expect(welcomeTitle.opacity).toBe(0); // gone before the intro takes over
+  send({ type: "RESTART" });
+  expect(welcomeTitle.opacity).toBe(0);
+  send({ type: "BEGIN_VOYAGE" });
+  timeline().progress(0.45);
+  skipSequence();
+  expect(welcomeTitle.opacity).toBe(0);
 });

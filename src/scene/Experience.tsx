@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useGLTF, useProgress } from "@react-three/drei";
-import { Canvas } from "@react-three/fiber";
+import { Canvas, useFrame } from "@react-three/fiber";
 import gsap from "gsap";
 import type { Group } from "three";
 import { audio } from "@/audio/audio";
@@ -12,6 +12,8 @@ import { profileOf, useExp } from "@/experience/store";
 import { watchTabVisibility } from "@/experience/visibility";
 import { hasWebGL2 } from "@/lib/webgl";
 import { Controls } from "@/ui/Controls";
+import { IntroPanel } from "@/ui/IntroPanel";
+import { WelcomeTitle } from "@/ui/WelcomeTitle";
 import { ErrorScreen } from "@/ui/ErrorScreen";
 import { Fallback } from "@/ui/Fallback";
 import { Nav } from "@/ui/Nav";
@@ -24,6 +26,21 @@ import { Interaction } from "./Interaction";
 import { DevOverlay, Governor, WarmUp } from "./Performance";
 import { COMPASS_URL, HELM_URL, LANTERN_URL } from "./ship/Helm";
 import { SHIP_URL, Ship } from "./ship/Ship";
+
+/**
+ * Keeps scene time continuous across a hidden tab. R3F restarts its clock at 0 whenever `frameloop` changes (the
+ * hidden-tab pause, experience/visibility.ts), which jumped the sea back in phase, lurched the hull and the deck camera
+ * riding it, and broke clock-timed fades. Runs first each frame (priority -1) and carries on from the last time seen,
+ * so the scene resumes where it stopped, as the cinematics and audio already do.
+ */
+function SceneClock() {
+  const last = useRef(0);
+  useFrame(({ clock }, delta) => {
+    if (clock.elapsedTime < last.current) clock.elapsedTime = last.current + Math.min(delta, 0.1);
+    last.current = clock.elapsedTime;
+  }, -1);
+  return null;
+}
 
 /** Feeds three's loading-manager progress (models, textures, sky) to the loading screen. */
 function LoadReporter() {
@@ -79,6 +96,7 @@ export default function Experience() {
               shadows="percentage"
               camera={CAMERA}
             >
+              <SceneClock />
               <Governor />
               <Suspense fallback={null}>
                 <Environment />
@@ -94,12 +112,10 @@ export default function Experience() {
           </CanvasBoundary>
         </div>
       )}
-      <div
-        aria-hidden
-        className={`pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(20,12,4,0.32)_100%)] transition-opacity duration-1000 ${name === "intro" ? "opacity-100" : "opacity-0"}`}
-      />
       <Nav />
       <Controls />
+      <WelcomeTitle />
+      <IntroPanel />
       {process.env.NODE_ENV !== "production" && <DevOverlay />}
     </>
   );

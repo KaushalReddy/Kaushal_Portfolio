@@ -31,7 +31,10 @@ export function Controls() {
         {name === "enteringHelm" ? "Approaching the helm" : name === "intro" ? "At the helm" : ""}
       </p>
       {name === "arrival" && (
-        <button className={button} onClick={() => dispatch({ type: "BEGIN_VOYAGE" })}>
+        <button
+          className={`${button} tracking-[0.18em] uppercase active:scale-95`}
+          onClick={() => dispatch({ type: "BEGIN_VOYAGE" })}
+        >
           Begin Voyage
         </button>
       )}
