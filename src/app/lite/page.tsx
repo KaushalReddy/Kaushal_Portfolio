@@ -77,6 +77,7 @@ export default function Lite() {
       <h1 className="text-4xl font-semibold">{profile.name}</h1>
       <p className="mt-2 text-lg">{profile.identity}</p>
       {profile.tagline && <p className="mt-2">{profile.tagline}</p>}
+      {profile.introduction && <p className="mt-4">{profile.introduction}</p>}
       <p className="mt-6">
         <Link href="/" className={link}>
           Open the 3D voyage

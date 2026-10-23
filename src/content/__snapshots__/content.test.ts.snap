@@ -2,7 +2,6 @@
 
 exports[`pending (null) content fields 1`] = `
 [
-  "profile.tagline",
   "profile.education.startYear",
   "profile.education.cgpa.semester",
   "tech[react].usage",
@@ -83,8 +82,5 @@ exports[`pending (null) content fields 1`] = `
   "projects[grant-agent-system].problem",
   "projects[grant-agent-system].solution",
   "projects[grant-agent-system].live",
-  "contact.email",
-  "contact.linkedin",
-  "contact.resume",
 ]
 `;
