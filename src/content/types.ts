@@ -6,6 +6,7 @@ export type Profile = {
   name: string;
   identity: string;
   tagline: string | null;
+  introduction: string | null;
   education: {
     degree: string;
     institution: string;
