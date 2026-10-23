@@ -66,10 +66,9 @@ test("the switch to the Gerstner ocean waits while the caller holds model switch
   expect(g.step).toBe(ADAPTIVE);
 });
 
-test("shadows are on at every step of the ladder (only their resolution and redraw rate drop)", () => {
-  for (const step of STEPS) expect([4096, 2048, 1024]).toContain(step.shadowMap);
-  expect(STEPS[HIGH].shadowMap).toBe(4096);
-  expect(STEPS[HIGH].shadowEveryOther).toBe(false);
+test("shadows on for the top steps (4096 then 2048), off below; the map size never changes once they are off", () => {
+  expect(STEPS.map((s) => s.shadows)).toEqual([1, 1, 0, 0, 0, 0]);
+  expect(STEPS.map((s) => s.shadowMap)).toEqual([4096, 2048, 2048, 2048, 2048, 2048]);
 });
 
 test("no step changes while a cinematic plays, nor for a few seconds after it ends", () => {

@@ -36,7 +36,7 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
     scene.traverse((o) => {
       const mesh = o as Mesh;
       if (!mesh.isMesh) return;
-      mesh.castShadow = mesh.receiveShadow = true; // only rendered when the profile enables shadows
+      mesh.castShadow = mesh.receiveShadow = true; // faded out (not switched off) on steps without shadows
       const mat = mesh.material as MeshStandardMaterial;
       // KTX2 textures carry mipmaps; add the GPU's maximum anisotropy so decks and hull stay sharp at grazing angles.
       for (const tex of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap])
@@ -46,7 +46,6 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
       if (mat.name !== "ship_pinnace_sails") return;
       // The source leaves metallicFactor at its default of 1, so the texture made the canvas part-metal and dark.
       mat.metalness = 0;
-      mesh.castShadow = false; // zero-thickness double-sided canvas shadows itself into grey; masts and hull still cast
       mat.roughness = 0.85;
       mat.color.setRGB(...SAIL_TINT);
     });
