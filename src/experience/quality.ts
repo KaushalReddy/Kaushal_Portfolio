@@ -1,15 +1,17 @@
 // Quality ladder (provisional, see docs/PLAN.md performance table) and the governor that walks it.
 // Steps degrade one cost at a time, keeping the same sea for as long as possible: resolution first, then shadow
 // resolution, then FFT detail, and only as the last resort the Gerstner ocean (which matches the FFT look, see
-// ocean/detail.ts). Shadows are on at every step: switching them off recompiles every material and makes them vanish.
+// ocean/detail.ts). Shadows are on for the top two steps and off below (owner, 2026-10-23); the change is a 1.5 s fade
+// of the shadow intensity (environment/shadows.ts), never a castShadow/renderer toggle, so nothing recompiles.
 
 export type OceanModel = "fft" | "gerstner";
 
 export type Profile = {
   dpr: [number, number];
-  /** Shadow map resolution (whole-ship frustum), and whether it is redrawn only every other frame. */
-  shadowMap: 4096 | 2048 | 1024;
-  shadowEveryOther: boolean;
+  /** Sun shadows shown (1) or faded out with their map no longer drawn (0). */
+  shadows: 0 | 1;
+  /** Shadow map resolution (whole-ship frustum); steps without shadows keep the last size, so nothing reallocates. */
+  shadowMap: 4096 | 2048;
   ocean: OceanModel;
   /** FFT grid per cascade (subset of the 128² spectrum: same waves minus the shortest per tile). */
   fftSize: 128 | 64;
@@ -24,17 +26,17 @@ export type Profile = {
 
 const base = { waves: 16, oceanSegments: 384, fftSize: 128, fftCascades: 3, sharpSky: true } as const;
 
-const cheapShadows = { shadowMap: 1024, shadowEveryOther: true } as const;
+const noShadows = { shadows: 0, shadowMap: 2048 } as const;
 
 export const STEPS: readonly Profile[] = [
-  { ...base, dpr: [1, 2], shadowMap: 4096, shadowEveryOther: false, ocean: "fft" },
-  { ...base, dpr: [1, 1.5], shadowMap: 2048, shadowEveryOther: false, ocean: "fft" },
-  { ...base, ...cheapShadows, dpr: [1, 1.5], ocean: "fft" },
-  { ...base, ...cheapShadows, dpr: [1, 1.5], ocean: "fft", fftSize: 64 },
-  { ...base, ...cheapShadows, dpr: [1, 1.25], ocean: "fft", fftSize: 64, fftCascades: 2 },
+  { ...base, dpr: [1, 2], shadows: 1, shadowMap: 4096, ocean: "fft" },
+  { ...base, dpr: [1, 1.5], shadows: 1, shadowMap: 2048, ocean: "fft" },
+  { ...base, ...noShadows, dpr: [1, 1.5], ocean: "fft" },
+  { ...base, ...noShadows, dpr: [1, 1.5], ocean: "fft", fftSize: 64 },
+  { ...base, ...noShadows, dpr: [1, 1.25], ocean: "fft", fftSize: 64, fftCascades: 2 },
   {
     ...base,
-    ...cheapShadows,
+    ...noShadows,
     dpr: [1, 1.25],
     ocean: "gerstner",
     waves: 10,
@@ -47,7 +49,7 @@ export const ADAPTIVE = STEPS.length - 1;
 export const STEP_NAMES = [
   "high",
   "dpr 1.5",
-  "cheap shadows",
+  "no shadows",
   "fft 64²",
   "fft 2 tiles",
   "gerstner (adaptive)",

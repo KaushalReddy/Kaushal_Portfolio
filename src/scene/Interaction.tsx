@@ -145,6 +145,7 @@ export function Interaction({ wheel }: { wheel: RefObject<Object3D | null> }) {
             orbit.vAz = orbit.vEl = 0;
           },
           gsap,
+          r3f: get, // the R3F state (renderer, scene) for profiling scripts
           wheelOnScreen: () => {
             const r = el.getBoundingClientRect();
             const s = wheelOnScreen(wheel.current!, camera(), r.width, r.height);
