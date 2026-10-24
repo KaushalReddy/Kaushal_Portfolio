@@ -9,11 +9,14 @@ import { useExp } from "@/experience/store";
 import { reducedMotion } from "@/lib/motion";
 import { rig } from "./CameraRig";
 import { creakFor, look, orbit, spin } from "./controls";
+import { braces } from "./ship/ropes";
+import { sail } from "./ship/sail";
 
 /** Wheel radius to the handle tips (the 1.5 m wheel), for the grab test. */
 const WHEEL_RADIUS = 0.75;
 const hub = new Vector3();
 const creak = { volume: 0, rate: 1 };
+const rustle = { volume: 0, last: 0 };
 const rim = new Vector3();
 
 /** The wheel hub's position (px, y down) and on-screen radius; the grab area is that disc. */
@@ -123,7 +126,9 @@ export function Interaction({ wheel }: { wheel: RefObject<Object3D | null> }) {
       if (mode === "orbit") orbit.release(true);
       if (mode === "wheel") spin.release(reducedMotion());
       mode = "none";
-      if (s.state.name !== "intro") look.reset();
+      // The reveal starts from wherever the visitor was looking and eases back to centre as the camera moves off.
+      if (s.state.name === "sailReveal") look.leave();
+      else if (s.state.name !== "intro") look.reset();
       idleCursor();
     });
     el.addEventListener("pointerdown", down);
@@ -146,6 +151,9 @@ export function Interaction({ wheel }: { wheel: RefObject<Object3D | null> }) {
             orbit.vAz = orbit.vEl = 0;
           },
           gsap,
+          rig, // camera layers, sail and braces: posed directly by screenshot scripts
+          sail,
+          braces,
           r3f: get, // the R3F state (renderer, scene) for profiling scripts
           wheelOnScreen: () => {
             const r = el.getBoundingClientRect();
@@ -175,7 +183,7 @@ export function Interaction({ wheel }: { wheel: RefObject<Object3D | null> }) {
       rig.orbit.az = orbit.az;
       rig.orbit.el = orbit.el;
     }
-    if (name === "intro") look.step(dt, reduced);
+    if (name === "intro" || name === "sailReveal") look.step(dt, reduced);
     rig.look.yaw = look.yaw;
     rig.look.pitch = look.pitch;
     spin.step(dt, reduced);
@@ -183,6 +191,12 @@ export function Interaction({ wheel }: { wheel: RefObject<Object3D | null> }) {
     creak.volume += (creakFor(Math.abs(spin.vel)).volume - creak.volume) * (1 - Math.exp(-dt * 12));
     creak.rate = creakFor(Math.abs(spin.vel)).rate;
     audio.wheelTurning(creak.volume, creak.rate);
+    // Canvas rustle follows how fast the sail is moving (silent when still); a jump (skip, end pose) is a cut.
+    const du = Math.abs(sail.unfurl.value - rustle.last);
+    rustle.last = sail.unfurl.value;
+    const speed = du < 0.2 ? du / Math.max(dt, 1e-3) : 0;
+    rustle.volume += (Math.min(0.5, speed * 1.5) - rustle.volume) * (1 - Math.exp(-dt * 8));
+    audio.sailRustle(rustle.volume);
     const inner = wheel.current?.getObjectByName("WheelSpin"); // the inner group: the visitor's (outer: GSAP's nudge)
     if (inner) inner.rotation.z = spin.angle;
   });

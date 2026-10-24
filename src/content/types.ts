@@ -26,9 +26,8 @@ export type Tech = {
   group: TechGroup;
   /** constellation = a star in the 3D sky; panel = listed in the group's text panel only. */
   display: "constellation" | "panel";
-  usage: string | null;
-  contexts: ("coursework" | "project" | "hackathon")[];
-  projects: ProjectId[];
+  /** One or two sentences: what it is and, optionally, what the owner uses it for. Shown when the tech is selected. */
+  description: string | null;
 };
 
 export type JourneyEntry = {

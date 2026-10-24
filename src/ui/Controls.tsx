@@ -14,6 +14,13 @@ const CINEMATIC = new Set([
   "travelling",
 ]);
 
+const LIVE: Partial<Record<string, string>> = {
+  enteringHelm: "Approaching the helm",
+  intro: "At the helm",
+  sailReveal: "Unfurling the sail",
+  techExplore: "The sail is set. Technologies are shown around the mast.",
+};
+
 // DOM mirrors of 3D interactions (keyboard, screen readers, tests). data-exp-state exposes the machine state.
 export function Controls() {
   const name = useExp((s) => s.state.name);
@@ -28,7 +35,7 @@ export function Controls() {
       className="pointer-events-none fixed inset-x-0 bottom-8 z-10 flex justify-center gap-3 px-4 *:pointer-events-auto"
     >
       <p className="sr-only" aria-live="polite">
-        {name === "enteringHelm" ? "Approaching the helm" : name === "intro" ? "At the helm" : ""}
+        {LIVE[name] ?? ""}
       </p>
       {name === "arrival" && (
         <button
@@ -61,6 +68,22 @@ export function Controls() {
       {CINEMATIC.has(name) && (
         <button className={button} onClick={skipSequence}>
           Skip
+        </button>
+      )}
+      {name === "techExplore" && (
+        // Hand-off to the departure (Phase 4), kept small in the clear bottom-right corner, apart from the technology
+        // descriptions. shortcut: the voyage does not exist yet, so the control says so instead of dispatching
+        // SET_SAIL into an empty state; wire it to SET_SAIL when the departing sequence lands.
+        <button
+          className="fixed right-4 bottom-5 flex min-h-11 cursor-not-allowed flex-col items-end justify-center rounded-full border border-[#8BE0EC]/40 bg-[#0B3048]/55 px-4 py-1.5 text-[#DCEAF2] backdrop-blur-sm transition-colors hover:border-[#8BE0EC]/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8BE0EC] sm:right-10 sm:bottom-7 lg:right-14"
+          aria-disabled="true"
+          aria-describedby="set-sail-note"
+          onClick={(e) => e.preventDefault()}
+        >
+          <span className="text-[0.7rem] font-semibold tracking-[0.2em] uppercase">Set Sail</span>
+          <span id="set-sail-note" className="text-[0.6rem] tracking-[0.06em] text-[#8BE0EC]">
+            The voyage is coming soon
+          </span>
         </button>
       )}
     </div>

@@ -3,13 +3,17 @@
 import { useEffect, useRef } from "react";
 import { contact } from "@/content/contact";
 import { profile } from "@/content/profile";
+import { unfurlSail } from "@/experience/director";
+import { revealUi } from "@/experience/sequences/sailReveal";
 import { useExp } from "@/experience/store";
+import { useAnimationFrame } from "@/lib/useAnimationFrame";
 
 // The introduction at the helm (docs/PLAN.md "Intro panel"), shown once the glide lands: four zones framing the wheel,
 // no card. Top left name + tagline, top right details, bottom left summary, bottom right résumé (and, with the sail
-// reveal, its scroll cue). Phones stack identity at the top and the rest at the bottom, without the details label (the
-// summary opens with the same words). CSS reveal in reading order; it fades out when the sail reveal starts. Only the
-// link takes pointer input, so drags reach the scene.
+// reveal's cue). Phones stack identity at the top and the rest at the bottom, without the details label (the summary
+// opens with the same words). CSS reveal in reading order; during the sail reveal its opacity follows the scroll
+// (sequences/sailReveal.ts revealUi.intro), so it fades as the camera leaves and returns if the visitor scrolls back.
+// Only the link and the cue take pointer input, so drags and scrolls reach the scene.
 export function IntroPanel() {
   const name = useExp((s) => s.state.name);
   if (name !== "intro" && name !== "sailReveal") return null;
@@ -22,22 +26,25 @@ const line =
 
 function Intro({ shown }: { shown: boolean }) {
   const ref = useRef<HTMLElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  useAnimationFrame(() => {
+    if (wrap.current) wrap.current.style.opacity = String(revealUi.intro);
+  }, !shown);
 
-  const fade = `transition-opacity duration-700 motion-reduce:transition-none ${shown ? "" : "opacity-0"}`;
   const [label, ...details] = profile.details;
   return (
-    <>
+    <div ref={wrap} inert={!shown} className="pointer-events-none fixed inset-0 z-10">
       {/* Faint Deep Ocean only where text sits: hazes behind the two top zones, fades at the left and bottom edges. */}
       <div
         aria-hidden
-        className={`pointer-events-none fixed inset-0 z-10 bg-[radial-gradient(ellipse_40%_36%_at_0%_0%,rgb(11_48_72/0.4),transparent),radial-gradient(ellipse_28%_26%_at_100%_0%,rgb(11_48_72/0.35),transparent),linear-gradient(90deg,rgb(11_48_72/0.2),transparent_35%),linear-gradient(0deg,rgb(11_48_72/0.22),transparent_30%)] starting:opacity-0 ${fade}`}
+        className={`pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_40%_36%_at_0%_0%,rgb(11_48_72/0.4),transparent),radial-gradient(ellipse_28%_26%_at_100%_0%,rgb(11_48_72/0.35),transparent),linear-gradient(90deg,rgb(11_48_72/0.2),transparent_35%),linear-gradient(0deg,rgb(11_48_72/0.22),transparent_30%)] transition-opacity duration-700 starting:opacity-0 motion-reduce:transition-none`}
       />
       <section
         ref={ref}
         tabIndex={-1}
         aria-labelledby="intro-name"
-        className={`pointer-events-none fixed inset-0 z-10 flex flex-col px-5 pt-16 pb-5 text-[#DCEAF2] outline-none [text-shadow:0_1px_2px_rgb(11_48_72/0.6),0_0_6px_rgb(11_48_72/0.45),0_0_18px_rgb(11_48_72/0.3)] sm:grid sm:grid-cols-2 sm:grid-rows-[auto_1fr_auto] sm:gap-x-10 sm:px-10 sm:pt-10 sm:pb-8 lg:px-14 lg:pt-12 lg:pb-12 ${fade}`}
+        className={`pointer-events-none fixed inset-0 flex flex-col px-5 pt-16 pb-5 text-[#DCEAF2] outline-none [text-shadow:0_1px_2px_rgb(11_48_72/0.6),0_0_6px_rgb(11_48_72/0.45),0_0_18px_rgb(11_48_72/0.3)] sm:grid sm:grid-cols-2 sm:grid-rows-[auto_1fr_auto] sm:gap-x-10 sm:px-10 sm:pt-10 sm:pb-8 lg:px-14 lg:pt-12 lg:pb-12`}
       >
         <div className="sm:col-start-1 sm:row-start-1">
           <h2 id="intro-name" className="overflow-hidden pb-1">
@@ -97,17 +104,20 @@ function Intro({ shown }: { shown: boolean }) {
               <span className="sr-only">(PDF, opens in a new tab)</span>
             </a>
           )}
-          {/* shortcut: a visual cue only; scrolling starts nothing until the sail reveal (Phase 2c) wires REVEAL_START.
-              Hidden from screen readers until then; the Unfurl button will be their path. */}
-          <p
-            aria-hidden
-            className="mt-1.5 flex items-center gap-1.5 text-xs font-medium tracking-[0.18em] text-[#8BE0EC] uppercase"
+          {/* The cue is also the Unfurl button: pressing it plays the reveal (the keyboard and reduced-motion path). */}
+          <button
+            type="button"
+            onClick={unfurlSail}
+            className="pointer-events-auto mt-1.5 flex min-h-11 cursor-pointer items-center gap-1.5 text-xs font-medium tracking-[0.18em] text-[#8BE0EC] uppercase hover:text-[#F5FAFF] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#8BE0EC] sm:mt-0"
           >
-            Scroll to view
-            <span className="animate-cue tracking-normal motion-reduce:animate-none">↓</span>
-          </p>
+            Scroll to unfurl the sail
+            <span className="sr-only">, or press to unfurl it</span>
+            <span aria-hidden className="animate-cue tracking-normal motion-reduce:animate-none">
+              ↓
+            </span>
+          </button>
         </div>
       </section>
-    </>
+    </div>
   );
 }

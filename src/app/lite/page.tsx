@@ -4,18 +4,10 @@ import { contact } from "@/content/contact";
 import { journey } from "@/content/journey";
 import { profile } from "@/content/profile";
 import { projects } from "@/content/projects";
-import { tech } from "@/content/tech";
+import { TECH_GROUPS as GROUPS, tech } from "@/content/tech";
 import type { Project, TechGroup } from "@/content/types";
 
 export const metadata: Metadata = { title: `${profile.name} — Portfolio (text version)` };
-
-const GROUPS: Record<TechGroup, string> = {
-  frontend: "Frontend",
-  backend: "Backend",
-  data: "Data",
-  languages: "Languages",
-  tools: "Tools",
-};
 
 const techName = (id: string) => tech.find((t) => t.id === id)?.name ?? id;
 const h2 = "mt-14 text-2xl font-semibold";
@@ -97,7 +89,7 @@ export default function Lite() {
                 .map((t) => (
                   <li key={t.id}>
                     {t.name}
-                    {t.usage && ` — ${t.usage}`}
+                    {t.description && ` — ${t.description}`}
                   </li>
                 ))}
             </ul>

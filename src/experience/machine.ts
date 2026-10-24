@@ -25,6 +25,7 @@ export type ExpEvent =
   | { type: "NO_WEBGL" }
   | { type: "RETRY" }
   | { type: "BEGIN_VOYAGE" }
+  | { type: "REVEAL_START" }
   | { type: "SEQ_DONE"; seq: ExpState["name"]; runId: number }
   | { type: "SKIP" }
   | { type: "SELECT"; id: string }
@@ -92,6 +93,9 @@ export function transition(state: ExpState, event: ExpEvent): ExpState {
       return event.type === "RETRY" ? { name: "loading" } : state;
     case "arrival":
       return event.type === "BEGIN_VOYAGE" ? { name: "enteringHelm" } : state;
+    case "intro":
+      // Scroll/swipe, the Unfurl cue or a key (ui/RevealInput); the director scrubs or plays the reveal.
+      return event.type === "REVEAL_START" ? { name: "sailReveal" } : state;
     case "techExplore":
       if (event.type === "SELECT") return { name: "techExplore", selected: event.id };
       if (event.type === "CLOSE") return { name: "techExplore" };

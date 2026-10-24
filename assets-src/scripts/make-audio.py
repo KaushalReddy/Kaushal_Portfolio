@@ -1,5 +1,5 @@
-"""Ambience and the helm cue: synthesised open-ocean loop, a gull loop layered from a CC0 field recording, and a soft
-synthesised wooden creak for the wheel.
+"""Ambience and cues: synthesised open-ocean loop, a gull loop layered from a CC0 field recording, a soft synthesised
+wooden creak for the wheel, and the sail reveal's rigging, canvas, wind and constellation cues.
 
 Usage (from the repo root; macOS afconvert does the MP3 decode and AAC encode):
   afconvert -f WAVE -d LEI16 assets-src/gulls/XC707075.mp3 assets-src/gulls/XC707075.wav
@@ -156,6 +156,104 @@ def helm_creak_loop(seconds=4.0, fade=0.5):
     return np.stack([x, x], axis=1)
 
 
+def stick_slip(n, rate):
+    """Pulse train at a time-varying rate (Hz): the friction ticks behind wood and rope creaks."""
+    phase = np.cumsum(rate / SR)
+    pulses = np.zeros(n)
+    pulses[np.flatnonzero(np.diff(np.floor(phase)) > 0)] = 1.0
+    return pulses * (0.6 + 0.4 * rng.random(n))
+
+
+def stereo(x, peak):
+    x = peak * x / np.abs(x).max()
+    return np.stack([x, x], axis=1)
+
+
+def pulley(seconds=1.1):
+    """A block's sheave turning as the braces are hauled: quickening wooden ticks through a hollow block, a rope squeak."""
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    ticks = stick_slip(n, 9 + 22 * (t / seconds) ** 0.7)
+    block = sum(g * band(ticks, f * 0.9, f * 1.1, 2) for f, g in [(520, 1.0), (1150, 0.5), (2300, 0.15)])
+    squeak = band(stick_slip(n, 140 + 60 * np.sin(np.pi * t / seconds)), 900, 1800, 2) * 0.25
+    env = np.minimum(1, t / 0.03) * np.exp(-np.maximum(0, t - 0.75) / 0.12)
+    return stereo(band((block + squeak) * env, None, 4000, 2), 0.5)
+
+
+def rope_tension(seconds=1.4):
+    """Hemp taking the strain: a slow, low groan (stick-slip slowing 24 → 10 Hz) with fibre crackle."""
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    groan = stick_slip(n, 24 - 14 * t / seconds)
+    body = sum(g * band(groan, f * 0.85, f * 1.15, 2) for f, g in [(170, 1.0), (410, 0.6), (900, 0.2)])
+    crackle = band(rng.standard_normal(n), 1500, 5000, 2) * (rng.random(n) > 0.997) * 2.0
+    env = np.sin(np.pi * np.minimum(1, t / seconds)) ** 0.8
+    return stereo(band((body + 0.3 * crackle) * env, None, 3500, 2), 0.5)
+
+
+def wind_gust(seconds=2.6):
+    """The sail catching the wind: a gust swelling and brightening, and the canvas filling with a soft low thump."""
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    out = np.zeros((n, 2))
+    swell = np.sin(np.pi * np.minimum(1, t / seconds)) ** 1.6
+    for ch in range(2):
+        white = rng.standard_normal(n)
+        low = band(white, 150, 700)
+        high = band(white, 700, 3000)
+        bright = np.clip((t - 0.2) / 1.0, 0, 1) * swell
+        out[:, ch] = (low * swell + 0.6 * high * bright) * (0.8 + 0.2 * slow_noise(n, 0.15))
+    k = int(0.45 * SR)
+    m = int(0.35 * SR)
+    thump = band(rng.standard_normal(m), 60, 220) * np.exp(-np.arange(m) / (0.07 * SR))
+    out[k : k + m] += 2.5 * thump[:, None]
+    return 0.5 * out / np.abs(out).max()
+
+
+def sail_rustle_loop(seconds=3.0, fade=0.4):
+    """Loose canvas moving: rustle with an irregular 7–13 Hz flutter, seamless; its level follows the sail at runtime."""
+    n = int((seconds + fade) * SR)
+    t = np.arange(n) / SR
+    flutter_rate = 7 + 6 * slow_noise(n, 0.3)
+    flutter = 0.55 + 0.45 * np.sin(2 * np.pi * np.cumsum(flutter_rate / SR)) ** 2
+    out = np.zeros((n, 2))
+    for ch in range(2):
+        white = rng.standard_normal(n)
+        out[:, ch] = (band(white, 250, 1200) + 0.5 * band(white, 1200, 4000, 2)) * flutter * (
+            0.6 + 0.4 * slow_noise(n, 0.25)
+        )
+    f = int(fade * SR)
+    a = np.sqrt(np.linspace(0, 1, f))[:, None]
+    out[:f] = out[:f] * a + out[-f:] * np.sqrt(1 - a**2)
+    out = out[:-f]
+    return 0.5 * out / np.abs(out).max()
+
+
+def tech_appear(seconds=2.4):
+    """One soft shimmer for the whole constellation: a high, airy chord arpeggiated over 0.3 s, long decays."""
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    out = np.zeros((n, 2))
+    for i, (f, pan) in enumerate([(1318.5, -0.4), (1760.0, 0.3), (2093.0, -0.1), (2637.0, 0.5), (3136.0, -0.5)]):
+        d = 0.075 * i
+        tt = np.maximum(0, t - d)
+        tone = np.sin(2 * np.pi * f * tt) * (t >= d) * np.exp(-tt / 0.9) * np.minimum(1, tt / 0.02)
+        tone *= 1 + 0.003 * np.sin(2 * np.pi * 5 * tt)  # a breath of movement
+        out[:, 0] += tone * np.sqrt((1 - pan) / 2) / (1 + 0.3 * i)
+        out[:, 1] += tone * np.sqrt((1 + pan) / 2) / (1 + 0.3 * i)
+    air = band(rng.standard_normal(n), 5000, 9000, 2) * np.exp(-t / 0.5) * 0.04
+    out += air[:, None]
+    return 0.4 * out / np.abs(out).max()
+
+
+def ui_select(seconds=0.25):
+    """Quiet selection feedback: a short, soft two-partial pluck."""
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    x = (np.sin(2 * np.pi * 1568 * t) + 0.4 * np.sin(2 * np.pi * 2349 * t)) * np.exp(-t / 0.05) * np.minimum(1, t / 0.003)
+    return stereo(x, 0.35)
+
+
 if __name__ == "__main__":
     src, out_dir = sys.argv[1], Path(sys.argv[2])
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -163,3 +261,9 @@ if __name__ == "__main__":
     write(out_dir / "gulls-bed.wav", gull_bed(src))
     write(out_dir / "helm-creak.wav", helm_creak())
     write(out_dir / "helm-creak-loop.wav", helm_creak_loop())
+    write(out_dir / "pulley.wav", pulley())
+    write(out_dir / "rope-tension.wav", rope_tension())
+    write(out_dir / "wind-gust.wav", wind_gust())
+    write(out_dir / "sail-rustle-loop.wav", sail_rustle_loop())
+    write(out_dir / "tech-appear.wav", tech_appear())
+    write(out_dir / "ui-select.wav", ui_select())

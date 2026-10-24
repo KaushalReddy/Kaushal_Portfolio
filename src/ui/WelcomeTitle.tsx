@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { welcomeTitle } from "@/experience/sequences/enteringHelm";
 import { useExp } from "@/experience/store";
 import { reducedMotion } from "@/lib/motion";
+import { useAnimationFrame } from "@/lib/useAnimationFrame";
 
 // The big WELCOME ABOARD over the Begin Voyage glide, at the exact centre of the viewport. Its opacity and rise belong
 // to the glide timeline (welcomeTitle, set from the camera's own progress); this only copies them to the DOM each frame.
@@ -14,15 +15,11 @@ export function WelcomeTitle() {
 
 function Title() {
   const ref = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
-    let frame = requestAnimationFrame(function draw() {
-      const el = ref.current!;
-      el.style.opacity = String(welcomeTitle.opacity);
-      el.style.translate = reducedMotion() ? "" : `0 ${welcomeTitle.rise * 1.25}rem`;
-      frame = requestAnimationFrame(draw);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, []);
+  useAnimationFrame(() => {
+    const el = ref.current!;
+    el.style.opacity = String(welcomeTitle.opacity);
+    el.style.translate = reducedMotion() ? "" : `0 ${welcomeTitle.rise * 1.25}rem`;
+  });
 
   return (
     // Decorative: the "Approaching the helm" live region (ui/Controls) announces the glide.

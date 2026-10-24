@@ -13,5 +13,9 @@ export const HELM_CAMERA = {
   target: new Vector3(0, 5.41 - 10 * Math.tan((14 * Math.PI) / 180), -0.8),
   fov: 55,
 };
-/** Phase 2's scroll reveal ends here (helm → mast); nothing glides to it yet. */
-export const MAST_CAMERA = { position: new Vector3(9, 11, -11), target: new Vector3(0, 16, -2.5) };
+/**
+ * The sail reveal ends here (sequences/sailReveal.ts): 13 m up off the starboard quarter, clear of the mizzen, looking
+ * across at the main topsail with the foremast beyond and open sky on both sides for the tech constellation. Nearly
+ * level (6° up), so the horizon stays in frame and the sky backdrop's band is never looked past.
+ */
+export const MAST_CAMERA = { position: new Vector3(11, 13, -9), target: new Vector3(0, 14.5, 0.5), fov: 50 };
