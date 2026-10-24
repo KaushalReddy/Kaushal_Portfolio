@@ -109,8 +109,9 @@ export function Interaction({ wheel }: { wheel: RefObject<Object3D | null> }) {
       if (stateName() === "intro" && e.pointerType === "mouse") cursor(overWheel(x, y, w, h) ? "grab" : "");
       else idleCursor();
     };
+    // Only leaving the window holds the gaze; moving onto an overlay (the résumé link) lets it drift back to the helm.
     const leave = (e: PointerEvent) => {
-      if (e.pointerType === "mouse" && mode === "none") look.leave();
+      if (e.pointerType === "mouse" && mode === "none" && !e.relatedTarget) look.leave();
     };
 
     // The page never scrolls (fixed canvas); drags on the canvas are the experience's, not the browser's.
