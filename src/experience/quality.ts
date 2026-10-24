@@ -46,14 +46,7 @@ export const STEPS: readonly Profile[] = [
 ];
 export const HIGH = 0;
 export const ADAPTIVE = STEPS.length - 1;
-export const STEP_NAMES = [
-  "high",
-  "dpr 1.5",
-  "no shadows",
-  "fft 64²",
-  "fft 2 tiles",
-  "gerstner (adaptive)",
-];
+export const STEP_NAMES = ["high", "dpr 1.5", "no shadows", "fft 64²", "fft 2 tiles", "gerstner (adaptive)"];
 
 /** `?quality=high|adaptive` or `?step=0…5` pins a step (tests, screenshots, profiling); the governor then stays off. */
 export function pinnedStep(): number | null {

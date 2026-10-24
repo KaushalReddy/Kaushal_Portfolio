@@ -1,128 +1,165 @@
 import type { Tech } from "./types";
 
+// The owner's list (2026-10-24). "constellation" techs float round the mast after the sail reveal, in this order (phones
+// show the first six); the rest are under "Explore all skills". Descriptions: React, TypeScript and MongoDB are the
+// owner's wording; the others are neutral drafts of what each technology is (no claims about the owner's use) for the
+// owner to replace.
 export const tech = [
   {
     id: "react",
     name: "React",
     group: "frontend",
     display: "constellation",
-    usage: null,
-    contexts: [],
-    projects: [],
+    description: "A component-based library I use to build reusable, interactive user interfaces.",
   },
   {
     id: "nextjs",
     name: "Next.js",
     group: "frontend",
     display: "constellation",
-    usage: null,
-    contexts: [],
-    projects: [],
+    description:
+      "A React framework for full-stack web applications, with routing and server rendering built in.",
   },
   {
-    id: "tailwind",
-    name: "Tailwind CSS",
+    id: "typescript",
+    name: "TypeScript",
     group: "frontend",
     display: "constellation",
-    usage: null,
-    contexts: [],
-    projects: [],
+    description: "Adds static typing to JavaScript, helping me structure code and catch errors earlier.",
   },
-  { id: "html", name: "HTML", group: "frontend", display: "panel", usage: null, contexts: [], projects: [] },
-  { id: "css", name: "CSS", group: "frontend", display: "panel", usage: null, contexts: [], projects: [] },
   {
     id: "nodejs",
     name: "Node.js",
     group: "backend",
     display: "constellation",
-    usage: null,
-    contexts: [],
-    projects: [],
-  },
-  {
-    id: "express",
-    name: "Express",
-    group: "backend",
-    display: "constellation",
-    usage: null,
-    contexts: [],
-    projects: [],
-  },
-  {
-    id: "mongodb",
-    name: "MongoDB",
-    group: "data",
-    display: "constellation",
-    usage: null,
-    contexts: [],
-    projects: [],
-  },
-  {
-    id: "mysql",
-    name: "MySQL",
-    group: "data",
-    display: "constellation",
-    usage: null,
-    contexts: [],
-    projects: [],
-  },
-  {
-    id: "firebase",
-    name: "Firebase",
-    group: "data",
-    display: "constellation",
-    usage: null,
-    contexts: [],
-    projects: [],
+    description: "A JavaScript runtime for running code outside the browser, on servers and in tooling.",
   },
   {
     id: "python",
     name: "Python",
     group: "languages",
     display: "constellation",
-    usage: null,
-    contexts: [],
-    projects: [],
+    description: "A general-purpose language known for its readable syntax and wide library ecosystem.",
   },
   {
     id: "java",
     name: "Java",
-    group: "languages",
+    group: "backend",
     display: "constellation",
-    usage: null,
-    contexts: [],
-    projects: [],
+    description: "A statically typed, object-oriented language that runs on the Java Virtual Machine.",
+  },
+  {
+    id: "mongodb",
+    name: "MongoDB",
+    group: "data",
+    display: "constellation",
+    description: "A document database I use to store and retrieve application data.",
+  },
+  {
+    id: "tailwind",
+    name: "Tailwind CSS",
+    group: "frontend",
+    display: "constellation",
+    description: "A utility-first CSS framework for styling interfaces directly in the markup.",
+  },
+  {
+    id: "html",
+    name: "HTML",
+    group: "frontend",
+    display: "panel",
+    description: "The markup language that structures content on the web.",
+  },
+  {
+    id: "css",
+    name: "CSS",
+    group: "frontend",
+    display: "panel",
+    description: "The style sheet language for the layout and look of web pages.",
+  },
+  {
+    id: "express",
+    name: "Express",
+    group: "backend",
+    display: "panel",
+    description: "A minimal web framework for Node.js, for building servers and APIs.",
+  },
+  {
+    id: "mysql",
+    name: "MySQL",
+    group: "data",
+    display: "panel",
+    description: "A relational database that stores data in tables, queried with SQL.",
+  },
+  {
+    id: "firebase",
+    name: "Firebase",
+    group: "data",
+    display: "panel",
+    description: "Google's app platform for authentication, real-time databases and hosting.",
   },
   {
     id: "cpp",
     name: "C++",
     group: "languages",
-    display: "constellation",
-    usage: null,
-    contexts: [],
-    projects: [],
+    display: "panel",
+    description:
+      "A compiled language that extends C with classes and templates, for performance-critical software.",
   },
-  { id: "c", name: "C", group: "languages", display: "panel", usage: null, contexts: [], projects: [] },
+  {
+    id: "c",
+    name: "C",
+    group: "languages",
+    display: "panel",
+    description: "A low-level compiled language for systems programming.",
+  },
   {
     id: "git",
     name: "Git/GitHub",
     group: "tools",
-    display: "constellation",
-    usage: null,
-    contexts: [],
-    projects: [],
+    display: "panel",
+    description:
+      "Version control for tracking changes, with GitHub for hosting and collaborating on repositories.",
   },
-  { id: "linux", name: "Linux", group: "tools", display: "panel", usage: null, contexts: [], projects: [] },
+  {
+    id: "vercel",
+    name: "Vercel",
+    group: "tools",
+    display: "panel",
+    description: "A cloud platform for deploying and hosting web applications.",
+  },
+  {
+    id: "linux",
+    name: "Linux",
+    group: "tools",
+    display: "panel",
+    description: "An open-source family of operating systems, common on servers and development machines.",
+  },
   {
     id: "windows",
     name: "Windows",
     group: "tools",
     display: "panel",
-    usage: null,
-    contexts: [],
-    projects: [],
+    description: "Microsoft's desktop operating system.",
   },
-  { id: "vercel", name: "Vercel", group: "tools", display: "panel", usage: null, contexts: [], projects: [] },
 ] as const satisfies readonly Tech[];
 
 export type TechId = (typeof tech)[number]["id"];
+
+/**
+ * Shown when the visitor selects MY STACK, the centre of the constellation. A neutral description of the list above
+ * (no levels, years or claims) for the owner to replace with their own words.
+ */
+export const stackOverview: { name: string; description: string | null } = {
+  name: "My stack",
+  description:
+    "The technologies I work with, across frontend, backend, databases and services, languages, and tools. Select a node for a short note on each, or open “Explore all skills” for the full list.",
+};
+
+/** Section titles for the tech groups (the owner's grouping). */
+export const TECH_GROUPS: Record<Tech["group"], string> = {
+  frontend: "Frontend",
+  backend: "Backend",
+  data: "Databases and services",
+  languages: "Languages",
+  tools: "Tools",
+};

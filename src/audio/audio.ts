@@ -6,6 +6,13 @@ const CUES = {
   wheelTurning: { src: ["/audio/helm-creak-loop.m4a"], volume: 0, loop: true },
   oceanBed: { src: ["/audio/ocean-bed.m4a"], volume: 0, loop: true },
   gullsBed: { src: ["/audio/gulls-bed.m4a"], volume: 0, loop: true },
+  // Sail reveal (sequences/sailReveal.ts) and the tech constellation.
+  pulley: { src: ["/audio/pulley.m4a"], volume: 0.45 },
+  ropeTension: { src: ["/audio/rope-tension.m4a"], volume: 0.4 },
+  windGust: { src: ["/audio/wind-gust.m4a"], volume: 0.45 },
+  techAppear: { src: ["/audio/tech-appear.m4a"], volume: 0.22 },
+  uiSelect: { src: ["/audio/ui-select.m4a"], volume: 0.18 },
+  sailRustle: { src: ["/audio/sail-rustle-loop.m4a"], volume: 0, loop: true },
 } satisfies Record<string, { src: string[]; volume: number; loop?: boolean }>;
 
 export type Cue = keyof typeof CUES;
@@ -13,7 +20,8 @@ export type Cue = keyof typeof CUES;
 const COOLDOWN_MS = 150; // duplicate-event guard
 const howls = new Map<Cue, Howl>();
 const lastPlayed = new Map<Cue, number>();
-let turning: { id: number; volume: number; rate: number } | undefined;
+/** Loops whose level follows something moving (the wheel's spin, the falling sail): their playing id and last level. */
+const levels = new Map<Cue, { id: number; volume: number; rate: number }>();
 
 // Continuous ambience beds and their levels.
 const BEDS = new Map<Cue, number>([
@@ -31,6 +39,19 @@ function howl(cue: Cue) {
   return h;
 }
 
+/** Runs a loop silently from its first audible call; only changes big enough to hear are sent on. */
+function level(cue: Cue, volume: number, rate: number) {
+  const h = howl(cue);
+  let l = levels.get(cue);
+  if (!l) {
+    if (volume < 0.005) return;
+    l = { id: h.play(), volume: 0, rate: 1 };
+    levels.set(cue, l);
+  }
+  if (Math.abs(volume - l.volume) > 0.005) h.volume((l.volume = volume), l.id);
+  if (Math.abs(rate - l.rate) > 0.01) h.rate((l.rate = rate), l.id);
+}
+
 export const audio = {
   /** Start fetching all cues; Howler unlocks the AudioContext on the first user gesture. */
   load() {
@@ -44,7 +65,7 @@ export const audio = {
   },
   /** Stops every playing one-shot; the ambience beds keep going (stopAmbience ends them). */
   stopAll() {
-    howls.forEach((h, cue) => BEDS.has(cue) || cue === "wheelTurning" || h.stop());
+    howls.forEach((h, cue) => BEDS.has(cue) || levels.has(cue) || h.stop());
   },
   /**
    * Ocean and gulls, continuous from page load. Browsers keep audio locked until the first click, tap or key press;
@@ -64,13 +85,11 @@ export const audio = {
    * the first call; only changes big enough to hear are sent on.
    */
   wheelTurning(volume: number, rate: number) {
-    const h = howl("wheelTurning");
-    if (!turning) {
-      if (volume < 0.005) return;
-      turning = { id: h.play(), volume: 0, rate: 1 };
-    }
-    if (Math.abs(volume - turning.volume) > 0.005) h.volume((turning.volume = volume), turning.id);
-    if (Math.abs(rate - turning.rate) > 0.01) h.rate((turning.rate = rate), turning.id);
+    level("wheelTurning", volume, rate);
+  },
+  /** The canvas rustle while the sail moves, called every frame with its level (silent when the sail is still). */
+  sailRustle(volume: number) {
+    level("sailRustle", volume, 1);
   },
   // Howler.ctx exists once the first Howl is created; before that there is nothing to suspend.
   suspend() {

@@ -22,6 +22,12 @@ export const rig = {
   look: { yaw: 0, pitch: 0 },
 };
 
+/** The vertical FOV used on this screen: portrait screens widen it so the composition keeps its landscape width. */
+export function screenFov(fov: number, aspect: number) {
+  const tan = Math.tan(MathUtils.degToRad(fov / 2)) * Math.max(1, 1.3 / aspect);
+  return Math.min(Math.min(100, fov + 25), MathUtils.radToDeg(2 * Math.atan(tan)));
+}
+
 const restInverse = new Matrix4().makeTranslation(0, DRAFT, 0);
 const carry = new Matrix4();
 const onShip = new Vector3();
@@ -48,10 +54,8 @@ export function CameraRig() {
       target.addVectors(camera.position, gaze);
     }
     camera.lookAt(target); // world up: the horizon stays level, no roll
-    // Portrait screens: widen the vertical FOV so the composition keeps roughly its landscape width.
     const cam = camera as PerspectiveCamera;
-    const tan = Math.tan(MathUtils.degToRad(rig.fov / 2)) * Math.max(1, 1.3 / (size.width / size.height));
-    const fov = Math.min(Math.min(100, rig.fov + 25), MathUtils.radToDeg(2 * Math.atan(tan)));
+    const fov = screenFov(rig.fov, size.width / size.height);
     if (cam.fov !== fov) {
       cam.fov = fov;
       cam.updateProjectionMatrix();

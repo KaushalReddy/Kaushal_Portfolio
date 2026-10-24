@@ -14,6 +14,8 @@ import { useShipGLTF } from "./gltf";
 import { HELM_BASE, Helm } from "./Helm";
 import { loadHelmTextures, swapHelmTextures, updateFades } from "./hiTextures";
 import { smoothBraces } from "./ropes";
+import { prepareSail, sail } from "./sail";
+import { Constellation } from "../tech/Constellation";
 
 // Poly Haven "Ship Pinnace" (CC0, see ASSETS.md): metres, bow towards +z, keel at y = -2.4.
 export const SHIP_URL = "/models/ship-pinnace.glb";
@@ -48,6 +50,7 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
       mat.metalness = 0;
       mat.roughness = 0.85;
       mat.color.setRGB(...SAIL_TINT);
+      prepareSail(mesh, scene); // the main topsail furls and unfurls (sail.ts)
     });
     measureHull(scene, DRAFT); // the waterline profile the ocean uses for the hull edge
     if (!scene.getObjectByName("Brace")) scene.add(...smoothBraces(scene));
@@ -77,6 +80,7 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
 
   // Rides the same Gerstner surface the ocean shader draws (same clock, same wave count).
   useFrame(({ clock }, dt) => {
+    sail.time.value = clock.elapsedTime;
     if (pendingSwap.current) {
       fades.current = swapHelmTextures(scene, pendingSwap.current, clock.elapsedTime);
       pendingSwap.current = null;
@@ -102,6 +106,7 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
       <primitive object={scene} />
 
       <Helm wheelRef={wheelRef} />
+      <Constellation />
     </group>
   );
 }

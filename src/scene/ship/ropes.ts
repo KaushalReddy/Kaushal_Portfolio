@@ -7,6 +7,7 @@ import {
   Vector3,
   type BufferAttribute,
   type Object3D,
+  type WebGLProgramParametersWithUniforms,
 } from "three";
 
 // The two braces running from beside the helm up to the main yard are 3–4 straight segments in the source model, so at
@@ -35,6 +36,10 @@ const STARBOARD_PATH: V3[] = [
 /** Polylines the source ropes follow (their kinked shape), for finding their triangles. */
 const SOURCE_PATHS: V3[][] = [STARBOARD_PATH, STARBOARD_PATH.map(([x, y, z]): V3 => [-x, y, z])];
 const SAG = 0.12; // metres at mid-span: braces are hauled taut
+
+/** Extra mid-span sag (metres) while the sail is furled; the sail reveal (GSAP) hauls it to 0. */
+export const BRACE_SLACK = 0.45;
+export const braces = { slack: { value: BRACE_SLACK } };
 const MATCH = 0.14; // vertices within this distance of a source path belong to that rope
 
 const segmentDistance = (p: Vector3, a: Vector3, b: Vector3) => {
@@ -84,6 +89,17 @@ export function smoothBraces(root: Object3D) {
   // Mean distance of the rope's surface vertices from its centreline ≈ its radius.
   const r = counted ? Math.min(0.04, Math.max(0.015, radius / counted)) : 0.025;
   const material = new MeshStandardMaterial({ color: "#7d6a4e", roughness: 0.95 });
+  // Slack hangs as a parabola along the rope (TubeGeometry's u runs along it), on top of the taut sag.
+  material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
+    shader.uniforms.uSlack = braces.slack;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nuniform float uSlack;")
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\ntransformed.y -= uSlack * 4.0 * uv.x * (1.0 - uv.x);",
+      );
+  };
+  material.customProgramCacheKey = () => "braceSlack";
   return BRACES.map(([a, b]) => {
     const A = new Vector3(...a);
     const B = new Vector3(...b);

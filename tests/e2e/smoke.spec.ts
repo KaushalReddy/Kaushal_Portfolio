@@ -18,11 +18,22 @@ test("arrival shows only the ship and Begin Voyage, which glides to the helm and
   await expect(state).toHaveAttribute("data-exp-state", "intro");
 });
 
-test("skip completes the cinematic immediately", async ({ page }) => {
+test("skip completes the cinematic immediately, and only then the intro appears and takes focus", async ({
+  page,
+}) => {
   await page.goto("/?step=1"); // normal speed
+  const intro = page.getByRole("region", { name: "Kaushal Reddy" });
   await page.getByRole("button", { name: "Begin Voyage" }).click();
+  await expect(page.locator("[data-exp-state]")).toHaveAttribute("data-exp-state", "enteringHelm");
+  await expect(intro).toHaveCount(0);
+  const title = page.locator("p[aria-hidden]", { hasText: "Welcome aboard" }); // the big title over the glide
+  await expect(title).toBeAttached();
   await page.getByRole("button", { name: "Skip" }).click();
   await expect(page.locator("[data-exp-state]")).toHaveAttribute("data-exp-state", "intro");
+  await expect(intro).toBeVisible();
+  await expect(intro).toBeFocused();
+  await expect(title).toHaveCount(0);
+  await expect(intro.getByRole("link", { name: /View résumé/ })).toHaveAttribute("href", "/resume.pdf");
 });
 
 test("lite page renders without 3D", async ({ page }) => {

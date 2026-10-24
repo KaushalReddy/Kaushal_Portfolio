@@ -7,11 +7,12 @@ const run = (events: ExpEvent[], from: ExpState = initialState) => events.reduce
 test("happy path from loading to the helm, then on from the skills station to contact", () => {
   const atHelm = run([{ type: "LOADED" }, { type: "BEGIN_VOYAGE" }, done("enteringHelm")]);
   expect(atHelm).toEqual({ name: "intro" });
-  // REVEAL_START (intro → sailReveal) is Phase 2; until then the skills station is reached by navigation.
+  const skills = run([{ type: "REVEAL_START" }, done("sailReveal")], atHelm);
+  expect(skills).toEqual({ name: "techExplore" });
+  // The skills station is also reached by navigation from the helm.
+  expect(run([{ type: "NAVIGATE", target: "skills" }, done("travelling")], atHelm)).toEqual(skills);
   const s = run(
     [
-      { type: "NAVIGATE", target: "skills" },
-      done("travelling"), // → techExplore
       { type: "SET_SAIL" },
       done("departing"), // → voyage
       { type: "NEXT" },
@@ -19,9 +20,18 @@ test("happy path from loading to the helm, then on from the skills station to co
       { type: "NEXT" },
       done("contactApproach"), // → contact
     ],
-    atHelm,
+    skills,
   );
   expect(s).toEqual({ name: "contact" });
+});
+
+test("the sail reveal starts only from the intro, once", () => {
+  const helm = run([{ type: "LOADED" }, { type: "BEGIN_VOYAGE" }]);
+  expect(transition(helm, { type: "REVEAL_START" })).toBe(helm); // scrolling during the glide does nothing
+  const reveal = run([done("enteringHelm"), { type: "REVEAL_START" }], helm);
+  expect(reveal).toEqual({ name: "sailReveal" });
+  expect(transition(reveal, { type: "REVEAL_START" })).toBe(reveal);
+  expect(transition(reveal, { type: "RESTART" })).toEqual({ name: "arrival" });
 });
 
 test("repeated Begin Voyage clicks are ignored once the helm sequence started", () => {

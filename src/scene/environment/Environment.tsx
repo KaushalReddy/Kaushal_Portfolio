@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Environment as Hdri } from "@react-three/drei";
 import { Color, MathUtils, Vector3, type DirectionalLight } from "three";
@@ -35,7 +35,7 @@ export function Environment() {
   const shown = useRef(-1);
   const [fade] = useState(() => new ShadowFade(shadows));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const l = light.current;
     if (!l) return;
     const texel = (2 * FRUSTUM.half) / shadowMap;
@@ -44,6 +44,9 @@ export function Environment() {
     l.shadow.radius = SOFTNESS / texel;
     l.shadow.map?.dispose(); // reallocated at the new size on the next shadow pass
     l.shadow.map = null;
+    // Draw it once (layout effect: before the first frame) even on a step that starts without shadows: with no map, materials sample three's 1×1 fallback,
+    // which ANGLE-Metal rejects (sampler mismatch), and the ship and ocean are not drawn at all.
+    l.shadow.needsUpdate = true;
   }, [shadowMap]);
 
   useFrame((_, dt) => {

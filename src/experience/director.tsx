@@ -7,7 +7,9 @@ import { audio, type Cue } from "@/audio/audio";
 import type { ExpState } from "./machine";
 import { useExp } from "./store";
 import { orbit, resetControls } from "@/scene/controls";
+import { reducedMotion } from "@/lib/motion";
 import { enteringHelm, resetToArrival } from "./sequences/enteringHelm";
+import { resetReveal, revealEndPose, sailReveal, sailRevealCut } from "./sequences/sailReveal";
 
 type Run = { id: number; seq: ExpState["name"]; tl: gsap.core.Timeline; done: boolean };
 
@@ -23,6 +25,7 @@ function finish(run: Run) {
 
 function cancel() {
   if (!active) return;
+  gsap.killTweensOf(active.tl); // a reveal scrub in flight
   active.tl.kill();
   // Interrupted (RESTART, NAVIGATE, unmount): silence its one-shots. A finished run's tail is left to ring out.
   if (!active.done) audio.stopAll();
@@ -33,6 +36,7 @@ function cancel() {
 export function skipSequence() {
   const run = active;
   if (!run || run.done) return;
+  gsap.killTweensOf(run.tl); // a reveal scrub must not pull it back
   run.tl.progress(1, true);
   // progress(1, true) also suppresses onUpdate; replay those so tween-driven state (the camera rig) lands on its end values.
   for (const t of run.tl.getChildren(true, true, false)) t.eventCallback("onUpdate")?.call(t);
@@ -50,25 +54,68 @@ function start(seq: ExpState["name"], make: (play: (cue: Cue) => void) => gsap.c
   run.tl.eventCallback("onComplete", () => finish(run));
 }
 
+const REVEAL_SCRUB = { duration: 0.6, ease: "power2.out" };
+
+/**
+ * Scroll input (ui/RevealInput): ease the paused reveal towards `progress` (0 … 1). Reversible until committed;
+ * reaching the end completes it.
+ */
+export function scrubReveal(progress: number) {
+  const run = active;
+  if (!run || run.seq !== "sailReveal" || run.done || !run.tl.paused()) return;
+  gsap.to(run.tl, {
+    progress,
+    ...REVEAL_SCRUB,
+    overwrite: true,
+    onComplete: () => progress >= 1 && finish(run),
+  });
+}
+
+/** Plays the reveal from wherever it is to the end at normal speed (commit, the Unfurl cue, keys). Idempotent. */
+export function commitReveal() {
+  const run = active;
+  if (!run || run.seq !== "sailReveal" || run.done) return;
+  gsap.killTweensOf(run.tl);
+  run.tl.play();
+}
+
+/** The Unfurl cue and keys: start the reveal if still at the helm, and play it to the end. */
+export function unfurlSail() {
+  const { state, dispatch } = useExp.getState();
+  if (state.name === "intro") dispatch({ type: "REVEAL_START" }); // the run starts synchronously (subscription)
+  commitReveal();
+}
+
 /** The only bridge between experience state and GSAP. Returns the cleanup; exported for tests. */
 export function startDirector(getWheel: () => Object3D | null) {
-  const onEnter = (state: ExpState) => {
+  const onEnter = (state: ExpState, prev: ExpState) => {
     const w = getWheel();
     if (!w) return;
     cancel();
     if (state.name === "arrival") {
       resetToArrival(w);
+      resetReveal();
       resetControls();
     }
     // The glide starts from wherever the visitor has orbited to.
     if (state.name === "enteringHelm") start("enteringHelm", (play) => enteringHelm(w, play, orbit.take()));
-    // shortcut: nav stub completes on the next tick with no camera move; Phase 4 replaces it with route travel.
-    if (state.name === "travelling") start("travelling", () => gsap.timeline());
-    // Later phases: sailReveal, setSail, dock, contact.
+    // Scrubbed by scrolling (paused until committed); with reduced motion, a short veiled cut that plays at once.
+    if (state.name === "sailReveal")
+      start("sailReveal", (play) => (reducedMotion() ? sailRevealCut(play) : sailReveal(play)));
+    if (state.name === "travelling") {
+      // Leaving the helm or a half-done reveal by the nav: the sail is set before going on (and the constellation
+      // shows only at the skills station, placed there on arrival below).
+      if (prev.name === "intro" || prev.name === "sailReveal") revealEndPose({ camera: false, icons: false });
+      // shortcut: nav stub completes on the next tick with no camera move; Phase 4 replaces it with route travel.
+      start("travelling", () => gsap.timeline());
+    }
+    // Skills reached by the nav: jump to the reveal's end (the constellation is framed from the mast camera).
+    if (state.name === "techExplore" && prev.name === "travelling") revealEndPose();
+    // Later phases: setSail, dock, contact.
   };
   // Any new state object ends the current run (RESTART, NAVIGATE retargets, SEQ_DONE) before the next one starts.
   const unsubscribe = useExp.subscribe((s, prev) => {
-    if (s.state !== prev.state) onEnter(s.state);
+    if (s.state !== prev.state) onEnter(s.state, prev.state);
   });
   // Mounted inside the scene's Suspense boundary, so this runs only once every asset has loaded.
   useExp.getState().dispatch({ type: "LOADED" });
