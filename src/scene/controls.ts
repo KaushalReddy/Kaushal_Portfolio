@@ -121,8 +121,6 @@ export const look = {
   targetPitch: 0,
   vYaw: 0,
   vPitch: 0,
-  /** The mouse left the window: hold the gaze where it is (no drift back) until it returns. */
-  away: false,
   /** Seconds of frame time since the last input (frame time, so a slow frame rate cannot expire it early). */
   idleFor: Infinity,
   /** Mouse: the pointer's position (-1…1 across the viewport, y down) points the gaze. */
@@ -130,7 +128,6 @@ export const look = {
     this.targetYaw = MathUtils.clamp(nx, -1, 1) * LOOK_LIMITS.yaw;
     this.targetPitch = -MathUtils.clamp(ny, -1, 1) * LOOK_LIMITS.pitch;
     this.idleFor = 0;
-    this.away = false;
   },
   /** Touch: dragging pulls the view (drag right looks left); a full-width drag covers the whole range. */
   drag(dx: number, dy: number, width: number, height: number) {
@@ -146,13 +143,13 @@ export const look = {
     );
     this.idleFor = 0;
   },
-  /** Pointer left the window: keep looking where the visitor left off (no reset to the helm). */
+  /** Pointer left the window: ease back to the helm now. */
   leave() {
-    this.away = true;
+    this.idleFor = Infinity;
   },
   step(dt: number, reduced: boolean) {
     if (reduced) return this.reset(); // no look-around with reduced motion
-    if (!this.away) this.idleFor += dt;
+    this.idleFor += dt;
     if (this.idleFor > LOOK_IDLE_SECONDS) this.targetYaw = this.targetPitch = 0;
     const k = LOOK_RATE;
     this.vYaw += (k * k * (this.targetYaw - this.yaw) - 2 * k * this.vYaw) * dt;
@@ -163,7 +160,6 @@ export const look = {
   reset() {
     this.yaw = this.pitch = this.targetYaw = this.targetPitch = this.vYaw = this.vPitch = 0;
     this.idleFor = Infinity;
-    this.away = false;
   },
 };
 

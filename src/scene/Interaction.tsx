@@ -109,7 +109,7 @@ export function Interaction({ wheel }: { wheel: RefObject<Object3D | null> }) {
       if (stateName() === "intro" && e.pointerType === "mouse") cursor(overWheel(x, y, w, h) ? "grab" : "");
       else idleCursor();
     };
-    // Only leaving the window holds the gaze; moving onto an overlay (the résumé link) lets it drift back to the helm.
+    // Leaving the window eases the gaze back to the helm at once; resting on an overlay (the résumé link) does after the idle delay.
     const leave = (e: PointerEvent) => {
       if (e.pointerType === "mouse" && mode === "none" && !e.relatedTarget) look.leave();
     };
