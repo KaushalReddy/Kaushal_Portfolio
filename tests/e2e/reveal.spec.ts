@@ -63,6 +63,7 @@ test("scrolling at the helm starts the reveal; it ends at the constellation, whi
 });
 
 test("the Unfurl cue and the ↓ key each play the reveal to the end", async ({ page }) => {
+  test.slow(); // two full visits (load, glide, reveal) on software WebGL
   await toHelm(page);
   await page.getByRole("button", { name: /Scroll to unfurl the sail/ }).click();
   await expect(state(page)).toHaveAttribute("data-exp-state", "techExplore");
