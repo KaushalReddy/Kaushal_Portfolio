@@ -26,6 +26,7 @@ export function resetToArrival(wheel: Object3D) {
   rig.fov = ARRIVAL_CAMERA.fov;
   rig.anchor = 0;
   rig.orbit.az = rig.orbit.el = 0;
+  rig.orbit.fit = 1;
   dissolve.value = 0;
   welcomeTitleAt(0);
   wheel.rotation.z = 0;
@@ -50,6 +51,7 @@ export function enteringHelm(wheel: Object3D, play: (cue: Cue) => void, from: Gl
     welcomeTitleAt(shot.p); // same progress as the camera, so title and shot stay one motion (and a skip clears it)
   };
   rig.orbit.az = rig.orbit.el = 0; // the orbit now lives in the path
+  rig.orbit.fit = 1;
   place(); // this frame already, before GSAP's first tick: no one-frame jump
   const landing = duration - 0.6;
   return gsap

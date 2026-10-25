@@ -20,6 +20,32 @@ export const ORBIT_LIMITS = { minElevation: 5 * DEG, maxElevation: 40 * DEG };
 const arrivalOffset = ARRIVAL_CAMERA.position.clone().sub(ORBIT_PIVOT);
 export const ARRIVAL_ELEVATION = Math.atan2(arrivalOffset.y, Math.hypot(arrivalOffset.x, arrivalOffset.z));
 
+/** The ship's half-length about the pivot (bow 21.9 m with the bowsprit, stern 17.9 m) and half-beam, metres. */
+const HALF_LENGTH = 20;
+const HALF_BEAM = 6;
+/** Share of the screen width the ship may fill side-on. */
+const FILL = 0.8;
+
+/**
+ * How much farther out than the arrival framing the orbit sits on this screen: on a narrow (portrait) screen the
+ * ship is about 3× wider side-on than end-on, so the camera stays far enough out for the side-on view to fit, at one
+ * fixed distance (no zooming while orbiting). Exactly 1 on screens wide enough for every side.
+ */
+export function orbitFit(tanHalfWidth: number) {
+  const sideOn = Math.hypot(HALF_LENGTH, HALF_BEAM) / (FILL * tanHalfWidth); // the widest the ship gets, any side
+  return Math.max(1, sideOn / arrivalOffset.length());
+}
+
+/** The aim point for the orbit: `target`, or, when the orbit sits farther out (fit > 1), the ship's middle at its height. */
+export function orbitAim(target: Vector3, fit: number, out: Vector3) {
+  out.copy(target);
+  if (fit > 1) out.set(ORBIT_PIVOT.x, target.y, ORBIT_PIVOT.z);
+  return out;
+}
+
+/** `p` moved out along its line from the pivot by the factor `s`. */
+export const fromPivot = (p: Vector3, s: number) => p.sub(ORBIT_PIVOT).multiplyScalar(s).add(ORBIT_PIVOT);
+
 /** `p` swung around the pivot by `az` (about the vertical) and raised by `el`, keeping its distance. */
 export function orbitAround(p: Vector3, az: number, el: number, out: Vector3) {
   const dx = p.x - ORBIT_PIVOT.x;
@@ -52,6 +78,8 @@ export const orbit = {
   vAz: 0,
   vEl: 0,
   dragging: false,
+  /** tan(half the horizontal FOV) at arrival on this screen, written by CameraRig; Infinity until then (fit 1). */
+  tanHalfWidth: Infinity,
   /** Pointer moved by (dx, dy) px over `dt` s on a viewport `height` px tall. Drag right swings the camera left. */
   drag(dx: number, dy: number, dt: number, height: number) {
     const k = Math.PI / height; // a full-height drag = 180°
@@ -96,6 +124,7 @@ export const orbit = {
       el: this.el,
       vAz: (this.targetAz - this.az) * 10,
       vEl: (this.targetEl - this.el) * 10,
+      fit: orbitFit(this.tanHalfWidth),
     };
     this.reset();
     return pose;
@@ -176,6 +205,8 @@ export const spin = {
   vel: 0,
   dragging: false,
   last: 0,
+  /** Whether a viewport point (client px) is on the wheel; set by Interaction while the helm is mounted. */
+  hits: (() => false) as (x: number, y: number) => boolean,
   /** `screenAngle`: pointer angle around the hub's screen position, counter-clockwise, radians. */
   grab(screenAngle: number) {
     this.dragging = true;

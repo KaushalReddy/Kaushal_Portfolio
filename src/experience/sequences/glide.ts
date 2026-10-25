@@ -1,5 +1,5 @@
 import { MathUtils, Quaternion, Vector3 } from "three";
-import { orbitAround } from "@/scene/controls";
+import { fromPivot, orbitAim, orbitAround } from "@/scene/controls";
 import { ARRIVAL_CAMERA, HELM_CAMERA } from "./cameras";
 import deck from "./shipDeck.json";
 
@@ -18,14 +18,21 @@ export type GlideStart = {
   /** Their rates (rad/s): an orbit still coasting hands its speed to the glide. */
   vAz: number;
   vEl: number;
+  /** How far out the orbit sat for framing (controls.ts orbitFit); 1 when absent. */
+  fit?: number;
 };
 export const AT_REST: GlideStart = { az: 0, el: 0, vAz: 0, vEl: 0 };
 
 /** The start pose: the orbited camera and the aim point swung with it (as CameraRig draws them). */
 export function startPose(from: GlideStart) {
   return {
-    position: orbitAround(ARRIVAL_CAMERA.position, from.az, from.el, new Vector3()),
-    target: orbitAround(ARRIVAL_CAMERA.target, from.az, 0, new Vector3()),
+    position: fromPivot(orbitAround(ARRIVAL_CAMERA.position, from.az, from.el, new Vector3()), from.fit ?? 1),
+    target: orbitAround(
+      orbitAim(ARRIVAL_CAMERA.target, from.fit ?? 1, new Vector3()),
+      from.az,
+      0,
+      new Vector3(),
+    ),
   };
 }
 

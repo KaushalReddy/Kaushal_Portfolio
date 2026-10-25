@@ -2,7 +2,8 @@
 
 import { useFrame } from "@react-three/fiber";
 import { MathUtils, Matrix4, Vector3, type PerspectiveCamera } from "three";
-import { orbitAround } from "./controls";
+import { ARRIVAL_CAMERA } from "@/experience/sequences/cameras";
+import { fromPivot, orbit, orbitAim, orbitAround } from "./controls";
 import { DRAFT } from "./ship/buoyancy";
 import { shipPose } from "./ship/Ship";
 
@@ -17,7 +18,7 @@ export const rig = {
   /** 0 = world-fixed camera (arrival), 1 = carried by the ship's damped heave and pitch (on deck). */
   anchor: 0,
   /** Orbit offset (radians) swinging the base position around the ship; arrival only. */
-  orbit: { az: 0, el: 0 },
+  orbit: { az: 0, el: 0, fit: 1 },
   /** Gaze offset (radians; yaw + = right, pitch + = up) turning the view about the eye; at the helm only. */
   look: { yaw: 0, pitch: 0 },
 };
@@ -43,8 +44,14 @@ export function CameraRig() {
     // On deck the camera rides with the hull, so the wheel holds its place in frame while the ship bobs.
     carry.multiplyMatrices(shipPose, restInverse);
     orbitAround(rig.position, rig.orbit.az, rig.orbit.el, base);
+    // Narrow screens: ease out about the pivot as the ship turns broadside, so it stays whole in frame.
+    orbit.tanHalfWidth =
+      Math.tan(MathUtils.degToRad(screenFov(ARRIVAL_CAMERA.fov, size.width / size.height)) / 2) *
+      (size.width / size.height);
+    // Narrow screens: one fixed distance far enough out for the side-on view, aimed at the ship's middle (arrival only).
+    if (rig.orbit.fit !== 1) fromPivot(base, rig.orbit.fit);
     // The aim point swings round with the camera (azimuth only), so the ship stays framed as at arrival.
-    orbitAround(rig.target, rig.orbit.az, 0, aimAt);
+    orbitAround(orbitAim(rig.target, rig.orbit.fit, aimAt), rig.orbit.az, 0, aimAt);
     camera.position.lerpVectors(base, onShip.copy(base).applyMatrix4(carry), rig.anchor);
     target.lerpVectors(aimAt, onShip.copy(aimAt).applyMatrix4(carry), rig.anchor);
     if (rig.look.yaw || rig.look.pitch) {

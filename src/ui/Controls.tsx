@@ -5,14 +5,9 @@ import { useExp } from "@/experience/store";
 import { reducedMotion } from "@/lib/motion";
 import { spin } from "@/scene/controls";
 
-const CINEMATIC = new Set([
-  "enteringHelm",
-  "sailReveal",
-  "departing",
-  "docking",
-  "contactApproach",
-  "travelling",
-]);
+// Sequences that play by themselves offer Skip. The sail reveal does not (owner, 2026-10-25): the visitor's own
+// scroll or swipe drives it, and the Unfurl cue and ↓ keys play it for those who don't swipe.
+const CINEMATIC = new Set(["enteringHelm", "departing", "docking", "contactApproach", "travelling"]);
 
 const LIVE: Partial<Record<string, string>> = {
   enteringHelm: "Approaching the helm",

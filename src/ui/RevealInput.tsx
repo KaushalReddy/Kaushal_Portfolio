@@ -30,15 +30,30 @@ export function RevealInput() {
   useEffect(() => {
     const input = createRevealInput();
     let idle: ReturnType<typeof setTimeout> | undefined;
+    /** The current touch began on the wheel: it turns the wheel and never moves the reveal. */
+    let onWheel = false;
+    const at = (e: Event) => {
+      const t = (e as TouchEvent).changedTouches?.[0] ?? (e as PointerEvent);
+      return [t.clientX, t.clientY] as const;
+    };
     const observer = Observer.create({
       target: window,
       type: "wheel,touch",
       preventDefault: true,
       // Panels and menus keep their own scrolling and taps; a drag that grabbed the wheel (scene/Interaction, whose
       // pointerdown runs first) turns it and never moves the reveal.
-      ignoreCheck: (e) => spin.dragging || !!(e.target as Element | null)?.closest?.("[data-reveal-ignore]"),
+      ignoreCheck: (e) =>
+        onWheel || spin.dragging || !!(e.target as Element | null)?.closest?.("[data-reveal-ignore]"),
+      onPress: (self) => {
+        onWheel = !!self.event && spin.hits(...at(self.event));
+      },
+      onRelease: () => {
+        onWheel = false;
+      },
       onChangeY: (self) => {
         const kind = self.event.type === "wheel" ? "wheel" : "touch";
+        // A mostly sideways drag looks around; only an upward or downward swipe drives the reveal.
+        if (kind === "touch" && Math.abs(self.deltaX) > Math.abs(self.deltaY)) return;
         // Wheel down or a swipe up moves the reveal on.
         const target = input.input(
           kind === "wheel" ? self.deltaY : -self.deltaY,

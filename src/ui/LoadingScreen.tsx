@@ -54,7 +54,8 @@ export function LoadingScreen() {
             strokeDashoffset={pct === null ? 0 : RING * (1 - pct / 100)}
             className={
               pct === null
-                ? "origin-center animate-[spin_1.4s_linear_infinite] motion-reduce:animate-none"
+                ? // fill-box: rotate about the circle's own centre (Safari otherwise uses the SVG viewport's origin)
+                  "origin-center animate-[spin_1.4s_linear_infinite] [transform-box:fill-box] motion-reduce:animate-none"
                 : "transition-[stroke-dashoffset] duration-500"
             }
           />
@@ -81,11 +82,14 @@ export function LoadingScreen() {
 
       <div role="status" aria-live="polite" className="text-[#0b2a45]">
         <p className="text-lg font-medium">{label}</p>
-        {pct !== null && pct < 100 && <p className="mt-1 text-sm tabular-nums opacity-80">{pct}%</p>}
+        {/* Always takes its line, so the wheel above never shifts when the percentage appears or goes. */}
+        <p className={`mt-1 text-sm tabular-nums opacity-80 ${pct !== null && pct < 100 ? "" : "invisible"}`}>
+          {pct ?? 0}%
+        </p>
       </div>
 
       {slow && loading && (
-        <p className="text-sm text-[#0b2a45]">
+        <p className="absolute inset-x-4 bottom-12 text-sm text-[#0b2a45]">
           Taking longer than usual.{" "}
           <Link href="/lite" className="font-semibold underline">
             Open the text version

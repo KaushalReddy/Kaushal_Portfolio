@@ -8,7 +8,7 @@ import { audio } from "@/audio/audio";
 import { useExp } from "@/experience/store";
 import { reducedMotion } from "@/lib/motion";
 import { rig } from "./CameraRig";
-import { creakFor, look, orbit, spin } from "./controls";
+import { creakFor, look, orbit, orbitFit, spin } from "./controls";
 import { braces } from "./ship/ropes";
 import { sail } from "./ship/sail";
 
@@ -117,6 +117,11 @@ export function Interaction({ wheel }: { wheel: RefObject<Object3D | null> }) {
       if (e.pointerType === "mouse" && mode === "none" && !e.relatedTarget) look.leave();
     };
 
+    // For the reveal's swipe input, which must ignore a touch that starts on the wheel whatever order events arrive in.
+    spin.hits = (cx, cy) => {
+      const r = el.getBoundingClientRect();
+      return stateName() === "intro" && !!overWheel(cx - r.left, cy - r.top, r.width, r.height);
+    };
     // The page never scrolls (fixed canvas); drags on the canvas are the experience's, not the browser's.
     el.style.touchAction = "none";
     idleCursor();
@@ -165,6 +170,7 @@ export function Interaction({ wheel }: { wheel: RefObject<Object3D | null> }) {
 
     return () => {
       unsubscribe();
+      spin.hits = () => false;
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
@@ -182,6 +188,7 @@ export function Interaction({ wheel }: { wheel: RefObject<Object3D | null> }) {
       orbit.step(dt, reduced);
       rig.orbit.az = orbit.az;
       rig.orbit.el = orbit.el;
+      rig.orbit.fit = orbitFit(orbit.tanHalfWidth);
     }
     if (name === "intro" || name === "sailReveal") look.step(dt, reduced);
     rig.look.yaw = look.yaw;
