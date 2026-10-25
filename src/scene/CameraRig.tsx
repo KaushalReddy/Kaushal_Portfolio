@@ -2,7 +2,8 @@
 
 import { useFrame } from "@react-three/fiber";
 import { MathUtils, Matrix4, Vector3, type PerspectiveCamera } from "three";
-import { orbitAround } from "./controls";
+import { ARRIVAL_CAMERA } from "@/experience/sequences/cameras";
+import { fromPivot, orbit, orbitAround, orbitFit } from "./controls";
 import { DRAFT } from "./ship/buoyancy";
 import { shipPose } from "./ship/Ship";
 
@@ -43,6 +44,11 @@ export function CameraRig() {
     // On deck the camera rides with the hull, so the wheel holds its place in frame while the ship bobs.
     carry.multiplyMatrices(shipPose, restInverse);
     orbitAround(rig.position, rig.orbit.az, rig.orbit.el, base);
+    // Narrow screens: ease out about the pivot as the ship turns broadside, so it stays whole in frame.
+    orbit.tanHalfWidth =
+      Math.tan(MathUtils.degToRad(screenFov(ARRIVAL_CAMERA.fov, size.width / size.height)) / 2) *
+      (size.width / size.height);
+    if (rig.orbit.az) fromPivot(base, orbitFit(rig.orbit.az, orbit.tanHalfWidth));
     // The aim point swings round with the camera (azimuth only), so the ship stays framed as at arrival.
     orbitAround(rig.target, rig.orbit.az, 0, aimAt);
     camera.position.lerpVectors(base, onShip.copy(base).applyMatrix4(carry), rig.anchor);

@@ -54,3 +54,23 @@ test("re-enabling (a new visit to the helm) starts from zero", () => {
   r.enable(10_000);
   expect([r.target, r.committed]).toEqual([0, false]);
 });
+
+test("a touch starts the reveal only after a deliberate upward swipe; wobble and downward drags never do", () => {
+  const input = createRevealInput();
+  const H = 844; // a phone's height: the dead zone is 6 % ≈ 50 px
+  input.enable(0);
+  const t = REVEAL_INPUT.guardMs + 1;
+  // A finger resting on the glass and wobbling a few px up and down never starts it.
+  for (let i = 0; i < 50; i++) expect(input.input(i % 2 ? 6 : -6, "touch", H, t)).toBeNull();
+  // Dragging down first does not bank anything for later.
+  expect(input.input(-200, "touch", H, t)).toBeNull();
+  expect(input.input(40, "touch", H, t)).toBeNull();
+  // Past the dead zone it starts, counting the whole swipe so far (no lost distance).
+  const started = input.input(20, "touch", H, t);
+  expect(started).toBeCloseTo(60 / (REVEAL_INPUT.touchLength * H), 6);
+  // From then on every px counts, both ways.
+  expect(input.input(-10, "touch", H, t)).toBeCloseTo(50 / (REVEAL_INPUT.touchLength * H), 6);
+  // The wheel has no dead zone: one notch moves it.
+  input.enable(0);
+  expect(input.input(100, "wheel", H, t)).toBeGreaterThan(0);
+});

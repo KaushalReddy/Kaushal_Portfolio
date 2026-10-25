@@ -8,6 +8,7 @@ import {
   look,
   orbit,
   orbitAround,
+  orbitFit,
   resetControls,
   spin,
 } from "./controls";
@@ -148,4 +149,17 @@ test("the glide unwinds the orbit the short way round", () => {
   orbit.drag(-1700, 0, 1 / 60, 900); // 340° one way
   orbit.step(1 / 60, true);
   expect(orbit.take().az).toBeCloseTo(-(20 * Math.PI) / 180, 5);
+});
+
+test("orbit framing: unchanged at arrival and on wide screens; on a phone it eases out as the ship turns broadside", () => {
+  const width = (aspect: number, vfov: number) => Math.tan((vfov * DEG) / 2) * aspect;
+  const phone = width(390 / 844, 70); // portrait widens the 45° FOV to 70° (CameraRig screenFov)
+  const laptop = width(16 / 10, 45);
+  expect(orbitFit(0, phone)).toBe(1);
+  for (let a = -180; a < 180; a += 5) expect(orbitFit(a * DEG, laptop)).toBe(1);
+  // Broadside (about 65° either way from the arrival view, which is ~25° off the stern) it backs off by up to half again.
+  const fits = Array.from({ length: 72 }, (_, i) => orbitFit((i * 5 - 180) * DEG, phone));
+  expect(Math.max(...fits)).toBeGreaterThan(1.2);
+  expect(Math.max(...fits)).toBeLessThan(1.6);
+  expect(Math.min(...fits)).toBe(1);
 });

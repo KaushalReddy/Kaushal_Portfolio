@@ -117,6 +117,11 @@ export function Interaction({ wheel }: { wheel: RefObject<Object3D | null> }) {
       if (e.pointerType === "mouse" && mode === "none" && !e.relatedTarget) look.leave();
     };
 
+    // For the reveal's swipe input, which must ignore a touch that starts on the wheel whatever order events arrive in.
+    spin.hits = (cx, cy) => {
+      const r = el.getBoundingClientRect();
+      return stateName() === "intro" && !!overWheel(cx - r.left, cy - r.top, r.width, r.height);
+    };
     // The page never scrolls (fixed canvas); drags on the canvas are the experience's, not the browser's.
     el.style.touchAction = "none";
     idleCursor();
@@ -165,6 +170,7 @@ export function Interaction({ wheel }: { wheel: RefObject<Object3D | null> }) {
 
     return () => {
       unsubscribe();
+      spin.hits = () => false;
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);

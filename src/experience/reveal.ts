@@ -11,6 +11,11 @@ export const REVEAL_INPUT = {
   maxWheelStep: 100,
   /** A swipe of this many screen heights runs the whole reveal. */
   touchLength: 1.1,
+  /**
+   * A swipe starts the reveal only once it has gone this many screen heights upward (≈ 50 px on a phone): a finger
+   * resting on the screen, or wobbling while it looks around or turns the wheel, never starts it.
+   */
+  touchStart: 0.06,
   /** Input ignored for this long after enabling: a trackpad's leftover momentum from the glide is not a request. */
   guardMs: 400,
   /** Past this, a pause in input lets the reveal finish by itself. */
@@ -25,6 +30,8 @@ export function createRevealInput(o = REVEAL_INPUT) {
   let enabledAt = Infinity;
   let lastInput = -Infinity;
   let committed = false;
+  /** Upward swipe px gathered before the reveal has started (touch only). */
+  let pending = 0;
   return {
     get target() {
       return target;
@@ -38,6 +45,7 @@ export function createRevealInput(o = REVEAL_INPUT) {
       target = 0;
       lastInput = -Infinity;
       committed = false;
+      pending = 0;
     },
     disable() {
       enabledAt = Infinity;
@@ -48,6 +56,13 @@ export function createRevealInput(o = REVEAL_INPUT) {
      */
     input(forward: number, kind: "wheel" | "touch", viewportHeight: number, now: number) {
       if (committed || now < enabledAt + o.guardMs) return null;
+      if (kind === "touch" && target === 0) {
+        // Not started yet: gather the upward swipe (downward undoes it) until it is deliberate.
+        pending = Math.max(0, pending + forward);
+        if (pending < o.touchStart * viewportHeight) return null;
+        forward = pending;
+        pending = 0;
+      }
       const step =
         kind === "wheel"
           ? MathUtils.clamp(forward, -o.maxWheelStep, o.maxWheelStep) / o.wheelLength
