@@ -8,7 +8,15 @@ import type { Tech } from "@/content/types";
 import { useExp } from "@/experience/store";
 import { reducedMotion } from "@/lib/motion";
 import { useAnimationFrame } from "@/lib/useAnimationFrame";
-import { CONSTELLATION, STACK_ID, constellation, layoutFor, parentsOf, pathToCore } from "@/scene/tech/icons";
+import {
+  CONSTELLATION,
+  STACK_ID,
+  constellation,
+  isTall,
+  layoutFor,
+  parentsOf,
+  pathToCore,
+} from "@/scene/tech/icons";
 
 // The DOM half of the tech constellation: one real button over each 3D node and over MY STACK (focus, Enter and
 // Space, touch, a name on hover or focus), the thin curved links of the network (each node to its parent, back to
@@ -39,7 +47,7 @@ function linkPath(b: Node, a: Node, view: { w: number; h: number }) {
   let nx = -dy / len;
   let ny = dx / len;
   if (nx * (mx - view.w / 2) + ny * (my - view.h * 0.55) < 0) [nx, ny] = [-nx, -ny];
-  const bow = Math.min(0.14 * len, 48);
+  const bow = Math.min(0.1 * len, 28); // a restrained curve: links are short and stay off the sail
   const cx = mx + nx * bow;
   const cy = my + ny * bow;
   const end = (p: Node) => {
@@ -108,9 +116,12 @@ function Network({ parents, selected }: { parents: number[]; selected?: string }
       const d = linkPath(b, a, view);
       for (const el of [line, glow, pulse]) el.setAttribute("d", d);
       line.style.strokeDashoffset = glow.style.strokeDashoffset = String(1 - draw);
-      line.style.strokeOpacity = String((0.34 + 0.3 * e) * dim);
-      line.style.strokeWidth = String(1 + 0.35 * e);
-      glow.style.strokeOpacity = String((0.05 + 0.07 * e) * dim);
+      // Vivid at rest so they never melt into the sky (owner, 2026-10-25): a cyan line over a Deep Ocean outline that
+      // separates it from light sky and cream canvas; hover and the selected path get brighter and thicker still.
+      line.style.strokeOpacity = String(Math.min(1, 0.85 + 0.075 * e) * dim);
+      line.style.strokeWidth = String(1.6 + 0.35 * e);
+      glow.style.strokeOpacity = String((0.5 + 0.1 * e) * dim);
+      glow.style.strokeWidth = String(3.8 + 0.4 * e);
       // A soft light travelling out from MY STACK along the selected path (none with reduced motion).
       const lit = onPath && !still ? Math.min(1, e - 1) : 0;
       pulse.style.strokeOpacity = String(0.8 * Math.max(0, lit) * draw);
@@ -129,7 +140,8 @@ function Network({ parents, selected }: { parents: number[]; selected?: string }
               }}
               pathLength={1}
               strokeDasharray="1 1"
-              strokeWidth={5}
+              stroke="#0B3048"
+              strokeWidth={3.6}
               visibility="hidden"
             />
             <path
@@ -147,7 +159,7 @@ function Network({ parents, selected }: { parents: number[]; selected?: string }
               pathLength={1}
               stroke="#F5FAFF"
               strokeDasharray="0.07 0.93"
-              strokeWidth={2}
+              strokeWidth={2.4}
               strokeOpacity={0}
               visibility="hidden"
             />
@@ -175,6 +187,8 @@ function Explore({ parents, selected }: { parents: number[]; selected?: string }
   const opener = useRef<HTMLElement | null>(null);
   const explore = useRef<HTMLButtonElement>(null);
   const [listOpen, setListOpen] = useState(false);
+  // Portrait (phones): the network sits low, within thumb reach, so the description opens at the top instead.
+  const [tall] = useState(() => isTall(innerWidth / innerHeight));
   // The description on screen lags the selection while the old one fades out.
   const [shown, setShown] = useState<string | null>(null);
   const shownRef = useRef<string | null>(null);
@@ -316,7 +330,7 @@ function Explore({ parents, selected }: { parents: number[]; selected?: string }
 
       {item && (
         // Bottom centre, in the open water below the sail: above the corner controls on narrower screens, between
-        // them from lg up.
+        // them from lg up. Portrait screens put it at the top, clear of the network below.
         <section
           ref={box}
           key={shown}
@@ -324,7 +338,7 @@ function Explore({ parents, selected }: { parents: number[]; selected?: string }
           data-tech-ui
           aria-labelledby="tech-detail-name"
           style={{ opacity: 0 }}
-          className="pointer-events-auto absolute inset-x-0 bottom-[4.75rem] mx-auto w-[min(26rem,calc(100vw-2rem))] rounded-md border border-[#8BE0EC]/30 bg-[#0B3048]/80 py-2.5 pr-1.5 pl-3.5 lg:bottom-7 text-[#DCEAF2] backdrop-blur-md"
+          className={`pointer-events-auto absolute inset-x-0 mx-auto w-[min(26rem,calc(100vw-2rem))] rounded-md border border-[#8BE0EC]/30 bg-[#0B3048]/80 py-2.5 pr-1.5 pl-3.5 text-[#DCEAF2] backdrop-blur-md ${tall ? "top-[4.25rem]" : "bottom-[4.75rem] lg:bottom-7"}`}
         >
           <Description item={item} onClose={() => close(true)} />
         </section>
@@ -350,14 +364,19 @@ function Explore({ parents, selected }: { parents: number[]; selected?: string }
         {listOpen && (
           <div
             id="all-skills"
-            className="absolute bottom-full left-0 mb-2 max-h-[60vh] w-[min(20rem,calc(100vw-2rem))] overflow-y-auto rounded-md border border-[#8BE0EC]/30 bg-[#0B3048]/85 p-4 text-[#DCEAF2] backdrop-blur-md"
+            // Compact (owner, 2026-10-25): each group is one wrapped row, its label inline before its skills.
+            className="absolute bottom-full left-0 mb-2 max-h-[45vh] w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-md border border-[#8BE0EC]/30 bg-[#0B3048]/85 px-3 py-2 text-[#DCEAF2] backdrop-blur-md"
           >
             {(Object.keys(TECH_GROUPS) as Tech["group"][]).map((g) => (
-              <section key={g} aria-label={TECH_GROUPS[g]} className="mt-2 first:mt-0">
-                <h3 className="text-[0.7rem] font-semibold tracking-[0.14em] text-[#8BE0EC] uppercase">
+              <section
+                key={g}
+                aria-label={TECH_GROUPS[g]}
+                className="flex flex-wrap items-center gap-x-0.5 border-t border-[#8BE0EC]/15 py-0.5 first:border-t-0"
+              >
+                <h3 className="mr-1.5 text-[0.62rem] font-semibold tracking-[0.14em] text-[#8BE0EC] uppercase">
                   {TECH_GROUPS[g]}
                 </h3>
-                <ul className="mt-1 flex flex-wrap gap-x-1">
+                <ul className="contents">
                   {tech
                     .filter((t) => t.group === g)
                     .map((t) => (
@@ -370,7 +389,7 @@ function Explore({ parents, selected }: { parents: number[]; selected?: string }
                             setListOpen(false);
                             select(t.id, explore.current!);
                           }}
-                          className="min-h-11 px-1.5 text-sm hover:text-[#F5FAFF] focus-visible:outline-2 focus-visible:outline-[#8BE0EC] aria-pressed:text-[#F5FAFF] aria-pressed:underline aria-pressed:decoration-[#8BE0EC] aria-pressed:underline-offset-4"
+                          className="min-h-9 px-1.5 text-[0.82rem] hover:text-[#F5FAFF] focus-visible:outline-2 focus-visible:outline-[#8BE0EC] aria-pressed:text-[#F5FAFF] aria-pressed:underline aria-pressed:decoration-[#8BE0EC] aria-pressed:underline-offset-4"
                         >
                           {t.name}
                         </button>

@@ -23,23 +23,24 @@ export const ARRIVAL_ELEVATION = Math.atan2(arrivalOffset.y, Math.hypot(arrivalO
 /** The ship's half-length about the pivot (bow 21.9 m with the bowsprit, stern 17.9 m) and half-beam, metres. */
 const HALF_LENGTH = 20;
 const HALF_BEAM = 6;
-/** Share of the screen width the ship may fill when the orbit has to pull back. */
+/** Share of the screen width the ship may fill side-on. */
 const FILL = 0.8;
-/** Distance at which the ship, seen from orbit azimuth `az`, fills FILL of a view `tanHalfWidth` wide. */
-function fitDistance(az: number, tanHalfWidth: number) {
-  const view = Math.atan2(arrivalOffset.x, arrivalOffset.z) + az; // 0 = end-on, ±90° = broadside
-  const half = HALF_LENGTH * Math.abs(Math.sin(view)) + HALF_BEAM * Math.abs(Math.cos(view));
-  return half / (FILL * tanHalfWidth);
-}
 
 /**
- * How much farther out the orbit sits so the whole ship stays in frame: on a narrow (portrait) screen the ship turns
- * broadside as you orbit and outgrows the width, so the camera eases back about the pivot. Exactly 1 at the arrival
- * view and on screens wide enough for every side (no zoom gesture; this is framing only).
+ * How much farther out than the arrival framing the orbit sits on this screen: on a narrow (portrait) screen the
+ * ship is about 3× wider side-on than end-on, so the camera stays far enough out for the side-on view to fit, at one
+ * fixed distance (no zooming while orbiting). Exactly 1 on screens wide enough for every side.
  */
-export function orbitFit(az: number, tanHalfWidth: number) {
-  const atArrival = Math.max(arrivalOffset.length(), fitDistance(0, tanHalfWidth));
-  return Math.max(1, fitDistance(az, tanHalfWidth) / atArrival);
+export function orbitFit(tanHalfWidth: number) {
+  const sideOn = Math.hypot(HALF_LENGTH, HALF_BEAM) / (FILL * tanHalfWidth); // the widest the ship gets, any side
+  return Math.max(1, sideOn / arrivalOffset.length());
+}
+
+/** The aim point for the orbit: `target`, or, when the orbit sits farther out (fit > 1), the ship's middle at its height. */
+export function orbitAim(target: Vector3, fit: number, out: Vector3) {
+  out.copy(target);
+  if (fit > 1) out.set(ORBIT_PIVOT.x, target.y, ORBIT_PIVOT.z);
+  return out;
 }
 
 /** `p` moved out along its line from the pivot by the factor `s`. */
@@ -123,7 +124,7 @@ export const orbit = {
       el: this.el,
       vAz: (this.targetAz - this.az) * 10,
       vEl: (this.targetEl - this.el) * 10,
-      fit: orbitFit(this.az, this.tanHalfWidth),
+      fit: orbitFit(this.tanHalfWidth),
     };
     this.reset();
     return pose;

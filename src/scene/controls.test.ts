@@ -7,6 +7,7 @@ import {
   creakFor,
   look,
   orbit,
+  orbitAim,
   orbitAround,
   orbitFit,
   resetControls,
@@ -151,15 +152,19 @@ test("the glide unwinds the orbit the short way round", () => {
   expect(orbit.take().az).toBeCloseTo(-(20 * Math.PI) / 180, 5);
 });
 
-test("orbit framing: unchanged at arrival and on wide screens; on a phone it eases out as the ship turns broadside", () => {
+test("orbit framing: unchanged on wide screens; on a phone one fixed distance that fits the ship side-on, aimed at its middle", () => {
   const width = (aspect: number, vfov: number) => Math.tan((vfov * DEG) / 2) * aspect;
   const phone = width(390 / 844, 70); // portrait widens the 45° FOV to 70° (CameraRig screenFov)
   const laptop = width(16 / 10, 45);
-  expect(orbitFit(0, phone)).toBe(1);
-  for (let a = -180; a < 180; a += 5) expect(orbitFit(a * DEG, laptop)).toBe(1);
-  // Broadside (about 65° either way from the arrival view, which is ~25° off the stern) it backs off by up to half again.
-  const fits = Array.from({ length: 72 }, (_, i) => orbitFit((i * 5 - 180) * DEG, phone));
-  expect(Math.max(...fits)).toBeGreaterThan(1.2);
-  expect(Math.max(...fits)).toBeLessThan(1.6);
-  expect(Math.min(...fits)).toBe(1);
+  expect(orbitFit(laptop)).toBe(1);
+  const fit = orbitFit(phone);
+  expect(fit).toBeGreaterThan(1.2);
+  expect(fit).toBeLessThan(1.6);
+  // Far enough out that the ship's full length (≈ 40 m with the bowsprit) spans no more than 80 % of the width.
+  const distance = ARRIVAL_CAMERA.position.distanceTo(ORBIT_PIVOT) * fit;
+  expect(40 / (2 * distance * phone)).toBeLessThanOrEqual(0.8 + 1e-9);
+  // Aim: the arrival target on wide screens; the ship's middle (same height) when farther out.
+  expect(orbitAim(ARRIVAL_CAMERA.target, 1, new Vector3()).equals(ARRIVAL_CAMERA.target)).toBe(true);
+  const middle = orbitAim(ARRIVAL_CAMERA.target, fit, new Vector3());
+  expect([middle.x, middle.y, middle.z]).toEqual([ORBIT_PIVOT.x, ARRIVAL_CAMERA.target.y, ORBIT_PIVOT.z]);
 });

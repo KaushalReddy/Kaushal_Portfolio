@@ -19,7 +19,7 @@ for (let deg = 0; deg < 360; deg += 15)
       vAz: 0,
       vEl: 0,
     });
-// A phone in portrait: the orbit sits farther out where the ship turns broadside (controls.ts orbitFit).
+// A phone in portrait: the orbit sits farther out, aimed at the ship's middle (controls.ts orbitFit, orbitAim).
 const PHONE = 390 / 844;
 const phoneWidth = Math.tan((screenFov(45, PHONE) * DEG) / 2) * PHONE;
 for (let deg = 0; deg < 360; deg += 30)
@@ -29,7 +29,7 @@ for (let deg = 0; deg < 360; deg += 30)
     el: 0,
     vAz: 0,
     vEl: 0,
-    fit: orbitFit(wrap(deg * DEG), phoneWidth),
+    fit: orbitFit(phoneWidth),
   });
 
 /** The glide as the timeline plays it: 60 fps samples of position, view and dissolve. */

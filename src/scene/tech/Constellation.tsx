@@ -124,6 +124,7 @@ const fragmentShader = /* glsl */ `
   uniform vec3 uWhite;
   uniform vec3 uDeep;
   uniform vec3 uBrass;
+  uniform float uDisc; // the logo disc's opacity: fuller on phones, where the nodes sit over the cream sail
   varying vec2 vUv;
   varying vec2 vAtlas;
   varying vec4 vState;
@@ -144,7 +145,7 @@ const fragmentShader = /* glsl */ `
       return;
     }
     vec2 t = texture2D(uAtlas, vAtlas).rg;
-    over(col, uDeep, 0.4 * smoothstep(0.42 + aa, 0.42 - aa, r)); // a faint Deep Ocean disc: legible over cloud
+    over(col, uDeep, uDisc * smoothstep(0.42 + aa, 0.42 - aa, r)); // a Deep Ocean disc: legible over cloud and canvas
     over(col, uCyan, (0.35 + 0.35 * vState.z) * smoothstep(0.012 + aa, 0.012 - aa, abs(r - 0.42))); // brass-thin ring
     over(col, uCyan, t.g * (0.35 + 0.45 * hi)); // restrained glow (no bloom pass)
     over(col, mix(uCyan, uWhite, 0.2 + 0.55 * hi), t.r);
@@ -254,9 +255,11 @@ function gpu() {
       uWhite: { value: WHITE },
       uDeep: { value: DEEP },
       uBrass: { value: BRASS },
+      uDisc: { value: 0.4 },
     },
     transparent: true,
     depthWrite: false,
+    depthTest: false, // always over the ship: no mast, sail or rope ever cuts through a node (owner, 2026-10-25)
     blending: CustomBlending,
     blendSrc: OneFactor,
     blendDst: OneMinusSrcAlphaFactor,
@@ -268,6 +271,7 @@ function gpu() {
     opacity: 0,
     visible: false,
     depthWrite: false,
+    depthTest: false,
     toneMapped: false,
   });
   const globes = { wide: globeGeometry(4, 3), tall: globeGeometry(3, 1) };
@@ -310,7 +314,8 @@ export function Constellation() {
   }, [count]);
 
   useFrame(({ camera, clock, size }, delta) => {
-    const { geometry, lineMaterial } = gpu();
+    const { geometry, lineMaterial, material } = gpu();
+    material.uniforms.uDisc.value = isTall(size.width / size.height) ? 0.9 : 0.4;
     const reveal = constellation.reveal;
     geometry.instanceCount = reveal > 0 ? count + 1 : 0;
     lineMaterial.visible = reveal > 0; // the material, not the object, so the warm-up precompiles it

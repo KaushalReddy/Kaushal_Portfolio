@@ -8,7 +8,7 @@ import { audio } from "@/audio/audio";
 import { useExp } from "@/experience/store";
 import { reducedMotion } from "@/lib/motion";
 import { rig } from "./CameraRig";
-import { creakFor, look, orbit, spin } from "./controls";
+import { creakFor, look, orbit, orbitFit, spin } from "./controls";
 import { braces } from "./ship/ropes";
 import { sail } from "./ship/sail";
 
@@ -188,6 +188,7 @@ export function Interaction({ wheel }: { wheel: RefObject<Object3D | null> }) {
       orbit.step(dt, reduced);
       rig.orbit.az = orbit.az;
       rig.orbit.el = orbit.el;
+      rig.orbit.fit = orbitFit(orbit.tanHalfWidth);
     }
     if (name === "intro" || name === "sailReveal") look.step(dt, reduced);
     rig.look.yaw = look.yaw;

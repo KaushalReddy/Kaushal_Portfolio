@@ -110,10 +110,21 @@ function Intro({ shown }: { shown: boolean }) {
             onClick={unfurlSail}
             className="pointer-events-auto mt-1.5 flex min-h-11 cursor-pointer items-center gap-1.5 text-xs font-medium tracking-[0.18em] text-[#8BE0EC] uppercase hover:text-[#F5FAFF] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#8BE0EC] sm:mt-0"
           >
-            Scroll to unfurl the sail
+            {/* Touch screens swipe (up) where mice scroll (down); only one wording is ever shown or read. */}
+            <span className="pointer-coarse:hidden">Scroll to unfurl the sail</span>
+            <span className="hidden pointer-coarse:inline">Swipe up to unfurl the sail</span>
             <span className="sr-only">, or press to unfurl it</span>
-            <span aria-hidden className="animate-cue tracking-normal motion-reduce:animate-none">
+            <span
+              aria-hidden
+              className="animate-cue tracking-normal motion-reduce:animate-none pointer-coarse:hidden"
+            >
               ↓
+            </span>
+            <span
+              aria-hidden
+              className="hidden animate-cue tracking-normal motion-reduce:animate-none pointer-coarse:inline"
+            >
+              ↑
             </span>
           </button>
         </div>

@@ -1,7 +1,6 @@
 import type { Tech } from "./types";
 
-// The owner's list (2026-10-24). "constellation" techs float round the mast after the sail reveal, in this order (phones
-// show the first six); the rest are under "Explore all skills". Descriptions: React, TypeScript and MongoDB are the
+// The owner's list (2026-10-24). "constellation" techs float round the mast after the sail reveal, in this order; the rest are under "Explore all skills". Descriptions: React, TypeScript and MongoDB are the
 // owner's wording; the others are neutral drafts of what each technology is (no claims about the owner's use) for the
 // owner to replace.
 export const tech = [
@@ -59,7 +58,7 @@ export const tech = [
     id: "tailwind",
     name: "Tailwind CSS",
     group: "frontend",
-    display: "constellation",
+    display: "panel", // seven nodes in the sky (owner, 2026-10-25); listed under "Explore all skills"
     description: "A utility-first CSS framework for styling interfaces directly in the markup.",
   },
   {

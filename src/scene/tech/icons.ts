@@ -38,38 +38,38 @@ export const isTall = (aspect: number) => aspect < 0.8;
 /**
  * The network, framed from the mast camera (sequences/cameras.ts MAST_CAMERA): every point is [x, y] in normalised
  * screen coordinates (-1…1, y up) and the distance from the camera in metres, so the composition holds on any screen
- * and the depths differ (near nodes larger, far ones smaller, all drifting with parallax). MY STACK sits in the open
- * sky above the main topsail; each node links to its parent (-1 = MY STACK; always an earlier node, so the network
- * draws outward in content order), a loose tree that runs round the sail (x -0.3…0.32 below y 0.47) and never across
- * it, clear of the foremast (x ≈ -0.43) and the mainmast (x ≈ 0.17). The lower third stays open for the description
- * and the controls. Nodes follow content order; portrait screens show all of them too, in the sky and down the
- * sides of the sail (the bottom stays clear for the description).
+ * and the depths differ (near nodes larger, far ones smaller, all drifting with parallax). Seven nodes in an
+ * asymmetric arc, kept in the negative space round the mast and sail and well in from the screen edges (owner,
+ * 2026-10-25). Each links to MY STACK, or (below the sail's top edge) to its nearest neighbour, so every link is short
+ * and none crosses the canvas; a parent is always an earlier node. Nodes follow content order.
  */
 export const LAYOUTS = {
   wide: {
-    core: [-0.07, 0.68, 14],
+    // Above the main topsail, between the masts; the arc runs over the sail and down both sides, clear of the
+    // foremast (x ≈ -0.43) and mainmast (x ≈ 0.17), with the lower third open for the description and controls.
+    core: [-0.04, 0.6, 14],
     nodes: [
-      [-0.68, 0.58, 13, -1], // React, above the fore topsail yard's end
-      [-0.28, 0.88, 16, -1], // Next.js, between the foremast head and the main topsail
-      [0.44, 0.8, 12, -1], // TypeScript
-      [0.64, 0.4, 15, 2], // Node.js
-      [-0.78, 0.12, 11.5, 0], // Python
-      [0.72, -0.06, 12.5, 3], // Java, inside the fore stay
-      [-0.66, -0.26, 12, 4], // MongoDB, over the sea below the fore course
-      [0.48, -0.2, 11, 3], // Tailwind CSS, right of the sail's foot
+      [-0.56, 0.66, 13, -1], // React, above the fore topsail yard's end
+      [-0.24, 0.84, 16, -1], // Next.js, between the foremast head and the sail
+      [0.36, 0.82, 12, -1], // TypeScript
+      [0.52, 0.42, 15, -1], // Node.js
+      [-0.6, 0.12, 11.5, 0], // Python, linked up to React (a line to MY STACK would cut the sail's corner)
+      [0.56, 0.0, 12.5, 3], // Java, inside the fore stay, linked up to Node.js
+      [-0.5, -0.22, 12, 4], // MongoDB, over the sea beside the foremast, linked up to Python
     ],
   },
   tall: {
-    core: [0.0, 0.6, 14],
+    // Phones (owner, 2026-10-25): low on the screen, within thumb reach, over the sail's foot and the sea, above
+    // the bottom controls; the description opens at the top instead.
+    core: [0.0, -0.36, 14],
     nodes: [
-      [-0.62, 0.76, 12, -1], // React
-      [-0.6, 0.44, 15, -1], // Next.js
-      [0.66, 0.66, 12, -1], // TypeScript
-      [0.66, 0.36, 14, 2], // Node.js
-      [-0.22, 0.87, 13, 0], // Python, top, left of the topgallant
-      [0.72, 0.06, 13, 3], // Java, right of the mainmast
-      [-0.74, 0.1, 12, 1], // MongoDB, left of the sail, between the foremast yards
-      [0.72, -0.24, 13, 5], // Tailwind CSS, over the sea right of the mast
+      [-0.5, -0.18, 12, -1], // React
+      [-0.54, -0.48, 14, -1], // Next.js
+      [0.5, -0.16, 12, -1], // TypeScript
+      [0.54, -0.46, 14, -1], // Node.js
+      [-0.24, -0.68, 13, -1], // Python
+      [0.26, -0.7, 13, -1], // Java
+      [0.0, -0.02, 12, -1], // MongoDB, above MY STACK
     ],
   },
 } as const satisfies Record<
