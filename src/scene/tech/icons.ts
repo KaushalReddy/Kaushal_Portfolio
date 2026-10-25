@@ -42,7 +42,8 @@ export const isTall = (aspect: number) => aspect < 0.8;
  * sky above the main topsail; each node links to its parent (-1 = MY STACK; always an earlier node, so the network
  * draws outward in content order), a loose tree that runs round the sail (x -0.3…0.32 below y 0.47) and never across
  * it, clear of the foremast (x ≈ -0.43) and the mainmast (x ≈ 0.17). The lower third stays open for the description
- * and the controls. Nodes follow content order; portrait screens show fewer, all in the sky above the sail.
+ * and the controls. Nodes follow content order; portrait screens show all of them too, in the sky and down the
+ * sides of the sail (the bottom stays clear for the description).
  */
 export const LAYOUTS = {
   wide: {
@@ -61,10 +62,14 @@ export const LAYOUTS = {
   tall: {
     core: [0.0, 0.6, 14],
     nodes: [
-      [-0.62, 0.74, 12, -1],
-      [-0.56, 0.42, 15, -1],
-      [0.66, 0.66, 12, -1],
-      [0.64, 0.36, 14, 2],
+      [-0.62, 0.76, 12, -1], // React
+      [-0.6, 0.44, 15, -1], // Next.js
+      [0.66, 0.66, 12, -1], // TypeScript
+      [0.66, 0.36, 14, 2], // Node.js
+      [-0.22, 0.87, 13, 0], // Python, top, left of the topgallant
+      [0.72, 0.06, 13, 3], // Java, right of the mainmast
+      [-0.74, 0.1, 12, 1], // MongoDB, left of the sail, between the foremast yards
+      [0.72, -0.24, 13, 5], // Tailwind CSS, over the sea right of the mast
     ],
   },
 } as const satisfies Record<
