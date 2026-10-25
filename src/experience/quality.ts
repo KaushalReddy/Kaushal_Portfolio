@@ -58,10 +58,34 @@ export function pinnedStep(): number | null {
   return params.has("step") && Number.isInteger(s) && s >= 0 && s < STEPS.length ? s : null;
 }
 
-/** Starting step: low-end devices start on the adaptive step, everything else on high. */
+const REMEMBERED = "quality-step";
+
+/** Saves the step the governor chose, so the next visit starts there (storage may be unavailable: then it doesn't). */
+export function rememberStep(step: number) {
+  try {
+    localStorage.setItem(REMEMBERED, String(step));
+  } catch {}
+}
+
+/** The step the governor settled on last visit, or null (none saved, unreadable or out of range). */
+export function rememberedStep(): number | null {
+  let step = NaN;
+  try {
+    step = Number(localStorage.getItem(REMEMBERED) ?? NaN);
+  } catch {}
+  return Number.isInteger(step) && step >= 0 && step < STEPS.length ? step : null;
+}
+
+/**
+ * Starting step: the step the governor settled on last visit, if any (also the best it will try again, so a step
+ * this device could not hold is not retried every visit); otherwise low-end devices start on the adaptive step and
+ * everything else on high.
+ */
 export function detectStep(): number {
   const pinned = pinnedStep();
   if (pinned !== null) return pinned;
+  const remembered = rememberedStep();
+  if (remembered !== null) return remembered;
   const memory = (navigator as { deviceMemory?: number }).deviceMemory ?? 8;
   const lowEnd = matchMedia("(pointer: coarse)").matches || navigator.hardwareConcurrency <= 4 || memory <= 4;
   return lowEnd ? ADAPTIVE : HIGH;
@@ -70,8 +94,8 @@ export function detectStep(): number {
 export const GOVERNOR = {
   /** Seconds after arrival (and after any step change) during which samples are ignored: shader/texture warm-up. */
   settleSeconds: 5,
-  /** fps below this for `declineSamples` consecutive 1 s samples steps down one level. */
-  declineFps: 45,
+  /** fps below this for `declineSamples` consecutive 1 s samples steps down one level (below ~50 a 60 Hz screen judders). */
+  declineFps: 50,
   declineSamples: 4,
   /** fps above this for `inclineSamples` consecutive samples steps back up one level. */
   inclineFps: 56,
@@ -79,7 +103,7 @@ export const GOVERNOR = {
   /** After an upgrade that has to be undone (however long it held), wait this long (doubling each time) to retry. */
   retrySeconds: 60,
   /** A step that fails this many times after being upgraded into is never upgraded into again this session. */
-  maxFailures: 2,
+  maxFailures: 1,
   /** No step changes while a cinematic plays, nor this long after it ends (its frames are not a fair sample). */
   cinematicDeferSeconds: 3,
 };
@@ -103,8 +127,10 @@ export class QualityGovernor {
   /** Lowest step index (best quality) still allowed; raised when a step keeps failing. */
   private ceiling = HIGH;
 
-  constructor(start: number, now: number) {
+  /** `ceiling`: the best step it may upgrade into (a step this device already failed on a previous visit). */
+  constructor(start: number, now: number, ceiling = HIGH) {
     this.step = start;
+    this.ceiling = ceiling;
     this.quietUntil = now + GOVERNOR.settleSeconds;
   }
 

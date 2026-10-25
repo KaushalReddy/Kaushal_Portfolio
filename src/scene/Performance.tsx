@@ -2,7 +2,14 @@
 
 import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { QualityGovernor, STEP_NAMES, pinnedStep } from "@/experience/quality";
+import {
+  HIGH,
+  QualityGovernor,
+  STEP_NAMES,
+  pinnedStep,
+  rememberStep,
+  rememberedStep,
+} from "@/experience/quality";
 import { useExp } from "@/experience/store";
 import { oceanStatus, oceanWarmupScene } from "./ocean/Ocean";
 
@@ -58,7 +65,7 @@ export function Governor() {
     const w = window.current;
     if (store.state.name === "loading") return;
     if (!governor.current) {
-      governor.current = new QualityGovernor(store.step, now);
+      governor.current = new QualityGovernor(store.step, now, rememberedStep() ?? HIGH);
       Object.assign(w, { frames: 0, start: now, last: now });
     }
     const g = governor.current;
@@ -79,7 +86,10 @@ export function Governor() {
     g.step = store.step; // a pinned/externally set step stays authoritative
     if (pinnedStep() !== null) return; // measured for the overlay, but a pinned step never changes
     const next = g.sample(fps, now, hold, CINEMATIC.has(store.state.name));
-    if (next !== store.step) store.setStep(next);
+    if (next !== store.step) {
+      store.setStep(next);
+      rememberStep(next);
+    }
   });
   return null;
 }

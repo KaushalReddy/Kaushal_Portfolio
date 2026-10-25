@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { ADAPTIVE, GOVERNOR, HIGH, QualityGovernor, STEPS } from "./quality";
+import { expect, test, vi } from "vitest";
+import { ADAPTIVE, GOVERNOR, HIGH, QualityGovernor, STEPS, detectStep, rememberStep } from "./quality";
 
 /** Feeds one fps sample per second from t0; returns the step after each sample. */
 function run(g: QualityGovernor, fps: number[], t0: number, hold = false) {
@@ -100,4 +100,31 @@ test("an upgrade that fails long after it was made still backs off, and a step t
   // Without the fix this flips 1 ↔ 2 every cycle (~40 changes); now step 1 is retried at most maxFailures times.
   expect(changes.length).toBeLessThanOrEqual(2 * GOVERNOR.maxFailures);
   expect(g.step).toBe(HIGH + 2);
+});
+
+test("the next visit starts on the step the governor settled on; a bad or missing value falls back", () => {
+  const store = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  });
+  vi.stubGlobal("location", { search: "" });
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("navigator", { hardwareConcurrency: 8 });
+  try {
+    expect(detectStep()).toBe(HIGH);
+    rememberStep(1);
+    expect(detectStep()).toBe(1);
+    store.set("quality-step", "99");
+    expect(detectStep()).toBe(HIGH);
+    // A remembered step is also the best the governor tries again: steady 60 fps never upgrades past it.
+    store.set("quality-step", "1");
+    const g = new QualityGovernor(detectStep(), 0, 1);
+    run(g, Array(120).fill(60), 0);
+    expect(g.step).toBe(1);
+    vi.stubGlobal("location", { search: "?step=3" }); // a pinned step still wins
+    expect(detectStep()).toBe(3);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
