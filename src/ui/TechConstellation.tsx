@@ -17,6 +17,7 @@ import {
   parentsOf,
   pathToCore,
 } from "@/scene/tech/icons";
+import { screenBox } from "@/scene/bleed";
 
 // The DOM half of the tech constellation: one real button over each 3D node and over MY STACK (focus, Enter and
 // Space, touch, a name on hover or focus), the thin curved links of the network (each node to its parent, back to
@@ -66,7 +67,7 @@ export function TechConstellation() {
   if (state.name !== "techExplore" && state.name !== "sailReveal") return null;
   const selected = state.name === "techExplore" ? state.selected : undefined;
   return (
-    <div className="pointer-events-none fixed inset-0 z-10">
+    <div style={screenBox} className="pointer-events-none z-10">
       <Network parents={parents} selected={selected} />
       {state.name === "techExplore" && <Explore parents={parents} selected={selected} />}
     </div>
@@ -338,7 +339,11 @@ function Explore({ parents, selected }: { parents: number[]; selected?: string }
           data-tech-ui
           aria-labelledby="tech-detail-name"
           style={{ opacity: 0 }}
-          className={`pointer-events-auto absolute inset-x-0 mx-auto w-[min(26rem,calc(100vw-2rem))] rounded-md border border-[#8BE0EC]/30 bg-[#0B3048]/80 py-2.5 pr-1.5 pl-3.5 text-[#DCEAF2] backdrop-blur-md ${tall ? "top-[4.25rem]" : "bottom-[4.75rem] lg:bottom-7"}`}
+          className={`pointer-events-auto absolute inset-x-0 mx-auto w-[min(26rem,calc(100vw-2rem))] rounded-md border border-[#8BE0EC]/30 bg-[#0B3048]/80 py-2.5 pr-1.5 pl-3.5 text-[#DCEAF2] backdrop-blur-md ${
+            tall
+              ? "top-[calc(var(--safe-t)+4.25rem)]"
+              : "bottom-[calc(var(--safe-b)+4.75rem)] lg:bottom-[calc(var(--safe-b)+1.75rem)]"
+          }`}
         >
           <Description item={item} onClose={() => close(true)} />
         </section>
@@ -346,7 +351,7 @@ function Explore({ parents, selected }: { parents: number[]; selected?: string }
 
       <div
         data-tech-ui
-        className="pointer-events-auto absolute bottom-5 left-4 sm:bottom-7 sm:left-10 lg:left-14"
+        className="pointer-events-auto absolute bottom-[calc(var(--safe-b)+1.25rem)] left-[calc(var(--safe-l)+1rem)] sm:bottom-[calc(var(--safe-b)+1.75rem)] sm:left-[calc(var(--safe-l)+2.5rem)] lg:left-[calc(var(--safe-l)+3.5rem)]"
       >
         <button
           ref={explore}
@@ -364,8 +369,9 @@ function Explore({ parents, selected }: { parents: number[]; selected?: string }
         {listOpen && (
           <div
             id="all-skills"
+            data-own-scroll
             // Compact (owner, 2026-10-25): each group is one wrapped row, its label inline before its skills.
-            className="absolute bottom-full left-0 mb-2 max-h-[45vh] w-[min(24rem,calc(100vw-2rem))] overflow-y-auto rounded-md border border-[#8BE0EC]/30 bg-[#0B3048]/85 px-3 py-2 text-[#DCEAF2] backdrop-blur-md"
+            className="absolute bottom-full left-0 mb-2 max-h-[45vh] w-[min(24rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-md border border-[#8BE0EC]/30 bg-[#0B3048]/85 px-3 py-2 text-[#DCEAF2] backdrop-blur-md"
           >
             {(Object.keys(TECH_GROUPS) as Tech["group"][]).map((g) => (
               <section

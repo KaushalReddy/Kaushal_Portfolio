@@ -5,7 +5,10 @@ import { useExp } from "@/experience/store";
 
 export function ErrorScreen() {
   return (
-    <div role="alert" className="fixed inset-x-0 bottom-10 z-10 flex justify-center px-4">
+    <div
+      role="alert"
+      className="fixed inset-x-0 bottom-[calc(var(--safe-b)+2.5rem)] z-10 flex justify-center px-4"
+    >
       <div className="rounded-2xl bg-white/85 px-5 py-4 text-center text-[#0b2a45] backdrop-blur">
         <p>The 3D voyage hit a problem.</p>
         <p className="mt-3 flex justify-center gap-4">

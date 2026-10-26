@@ -27,7 +27,7 @@ export function Controls() {
     // The bar spans the width; only its buttons take pointer input, so drags near the bottom still reach the canvas.
     <div
       data-exp-state={name}
-      className="pointer-events-none fixed inset-x-0 bottom-8 z-10 flex justify-center gap-3 px-4 *:pointer-events-auto"
+      className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--safe-b)+2rem)] z-10 flex justify-center gap-3 px-4 *:pointer-events-auto"
     >
       <p className="sr-only" aria-live="polite">
         {LIVE[name] ?? ""}
@@ -70,7 +70,7 @@ export function Controls() {
         // descriptions. shortcut: the voyage does not exist yet, so the control says so instead of dispatching
         // SET_SAIL into an empty state; wire it to SET_SAIL when the departing sequence lands.
         <button
-          className="fixed right-4 bottom-5 flex min-h-11 cursor-not-allowed flex-col items-end justify-center rounded-full border border-[#8BE0EC]/40 bg-[#0B3048]/55 px-4 py-1.5 text-[#DCEAF2] backdrop-blur-sm transition-colors hover:border-[#8BE0EC]/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8BE0EC] sm:right-10 sm:bottom-7 lg:right-14"
+          className="fixed right-[calc(var(--safe-r)+1rem)] bottom-[calc(var(--safe-b)+1.25rem)] flex min-h-11 cursor-not-allowed flex-col items-end justify-center rounded-full border border-[#8BE0EC]/40 bg-[#0B3048]/55 px-4 py-1.5 text-[#DCEAF2] backdrop-blur-sm transition-colors hover:border-[#8BE0EC]/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8BE0EC] sm:right-[calc(var(--safe-r)+2.5rem)] sm:bottom-[calc(var(--safe-b)+1.75rem)] lg:right-[calc(var(--safe-r)+3.5rem)]"
           aria-disabled="true"
           aria-describedby="set-sail-note"
           onClick={(e) => e.preventDefault()}

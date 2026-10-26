@@ -10,6 +10,7 @@ import { useExp } from "@/experience/store";
 import { reducedMotion } from "@/lib/motion";
 import { useAnimationFrame } from "@/lib/useAnimationFrame";
 import { spin } from "@/scene/controls";
+import { screenBox } from "@/scene/bleed";
 
 gsap.registerPlugin(Observer);
 
@@ -112,6 +113,11 @@ export function RevealInput() {
     if (veil.current) veil.current.style.opacity = String(revealUi.veil);
   }, name === "sailReveal");
   return name === "sailReveal" ? (
-    <div ref={veil} aria-hidden className="pointer-events-none fixed inset-0 z-20 bg-[#0B3048] opacity-0" />
+    <div
+      ref={veil}
+      aria-hidden
+      style={screenBox}
+      className="pointer-events-none z-20 bg-[#0B3048] opacity-0"
+    />
   ) : null;
 }
