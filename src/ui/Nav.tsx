@@ -28,7 +28,10 @@ export function Nav() {
   };
 
   return (
-    <nav aria-label="Sections" className="fixed top-0 right-0 z-20 flex items-start gap-2 p-3">
+    <nav
+      aria-label="Sections"
+      className="fixed top-0 right-0 z-20 flex items-start gap-2 p-3 pt-[calc(var(--safe-t)+0.75rem)] pr-[calc(var(--safe-r)+0.75rem)]"
+    >
       <SoundToggle className={iconButton} />
       <button className={iconButton} popoverTarget="nav-menu" aria-label="Menu">
         <svg

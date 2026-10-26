@@ -59,17 +59,17 @@ export const LAYOUTS = {
     ],
   },
   tall: {
-    // Phones (owner, 2026-10-25): low on the screen, within thumb reach, over the sail's foot and the sea, above
-    // the bottom controls; the description opens at the top instead.
-    core: [0.0, -0.36, 14],
+    // Phones (owner, 2026-10-25): low on the screen, within thumb reach, over the sail's foot and the sea, but above
+    // the bottom controls, which sit above Safari's floating toolbar (safe area); the description opens at the top.
+    core: [0.0, -0.22, 14],
     nodes: [
-      [-0.5, -0.18, 12, -1], // React
-      [-0.54, -0.48, 14, -1], // Next.js
-      [0.5, -0.16, 12, -1], // TypeScript
-      [0.54, -0.46, 14, -1], // Node.js
-      [-0.24, -0.68, 13, -1], // Python
-      [0.26, -0.7, 13, -1], // Java
-      [0.0, -0.02, 12, -1], // MongoDB, above MY STACK
+      [-0.5, -0.04, 12, -1], // React
+      [-0.54, -0.36, 14, -1], // Next.js
+      [0.5, -0.04, 12, -1], // TypeScript
+      [0.54, -0.36, 14, -1], // Node.js
+      [-0.24, -0.52, 13, -1], // Python
+      [0.26, -0.52, 13, -1], // Java
+      [0.0, 0.14, 12, -1], // MongoDB, above MY STACK
     ],
   },
 } as const satisfies Record<

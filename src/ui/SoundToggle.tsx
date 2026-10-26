@@ -62,7 +62,11 @@ export function SoundToggle({ className }: { className: string }) {
         </svg>
       </button>
       {ios && !muted && (
-        <span id="ios-sound-note" className="mt-1 text-xs text-[#163f63]">
+        // Legible on any sky, then fades out of the way (globals.css --animate-note).
+        <span
+          id="ios-sound-note"
+          className="mt-1.5 animate-note rounded-full bg-[#0B3048]/70 px-2.5 py-1 text-[0.7rem] text-[#F5FAFF] backdrop-blur-sm"
+        >
           No sound? Check the silent switch.
         </span>
       )}

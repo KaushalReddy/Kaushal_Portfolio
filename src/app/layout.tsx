@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Libre_Baskerville, Saira } from "next/font/google";
 import "./globals.css";
 import { profile } from "@/content/profile";
@@ -20,6 +20,9 @@ export const metadata: Metadata = {
   title: `${profile.name} — Portfolio`,
   description: profile.tagline ?? profile.identity,
 };
+
+// Edge to edge on phones: the scene fills the screen behind the browser's glass bars (globals.css --safe-*).
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

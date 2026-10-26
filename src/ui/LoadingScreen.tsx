@@ -16,6 +16,9 @@ export function LoadingScreen() {
   const loading = useExp((s) => s.state.name === "loading");
   const progress = useExp((s) => s.loadProgress);
   const [slow, setSlow] = useState(false);
+  // Gone once faded out: Safari 26 tints its glass bars from fixed elements' backgrounds, and an invisible full-screen
+  // gradient would keep tinting the bottom bar (the scene itself should show behind them).
+  const [gone, setGone] = useState(false);
 
   useEffect(() => {
     if (!loading) return;
@@ -23,6 +26,13 @@ export function LoadingScreen() {
     return () => clearTimeout(id);
   }, [loading]);
 
+  useEffect(() => {
+    if (loading) return;
+    const id = setTimeout(() => setGone(true), 800); // after the 700 ms fade
+    return () => clearTimeout(id);
+  }, [loading]);
+
+  if (!loading && gone) return null;
   const pct = progress === null ? null : Math.round(progress);
   const label =
     pct === null ? "Loading the voyage…" : pct < 100 ? "Loading the ship and sky" : "Readying the sea…";
@@ -89,7 +99,7 @@ export function LoadingScreen() {
       </div>
 
       {slow && loading && (
-        <p className="absolute inset-x-4 bottom-12 text-sm text-[#0b2a45]">
+        <p className="absolute inset-x-4 bottom-[calc(var(--safe-b)+3rem)] text-sm text-[#0b2a45]">
           Taking longer than usual.{" "}
           <Link href="/lite" className="font-semibold underline">
             Open the text version

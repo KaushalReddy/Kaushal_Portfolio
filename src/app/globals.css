@@ -19,6 +19,38 @@
       translate: 0 2px;
     }
   }
+
+  /* A short hint that reads, then fades out of the way (it stays in the accessibility tree via aria-describedby). */
+  --animate-note: note 7s ease forwards;
+  @keyframes note {
+    0%,
+    75% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      visibility: hidden;
+    }
+  }
+}
+
+/*
+ * Edge to edge (viewport-fit=cover): the scene runs behind Safari's status bar and floating Liquid Glass toolbar and
+ * any notch; controls pinned to an edge add these insets so the glass never covers them. All 0 on desktop.
+ */
+/*
+ * The experience page never rubber-bands (scene/Experience). Not overflow: hidden: on iOS the page holds itself
+ * scrolled to a runway so Safari's glass bars show the scene (scene/bleed.ts); /lite scrolls normally.
+ */
+html.experience-page {
+  overscroll-behavior: none;
+}
+
+:root {
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
 }
 
 /* Sky colour behind the canvas so there is no flash before WebGL starts. */

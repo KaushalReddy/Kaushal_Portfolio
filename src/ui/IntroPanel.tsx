@@ -7,6 +7,7 @@ import { unfurlSail } from "@/experience/director";
 import { revealUi } from "@/experience/sequences/sailReveal";
 import { useExp } from "@/experience/store";
 import { useAnimationFrame } from "@/lib/useAnimationFrame";
+import { screenBox } from "@/scene/bleed";
 
 // The introduction at the helm (docs/PLAN.md "Intro panel"), shown once the glide lands: four zones framing the wheel,
 // no card. Top left name + tagline, top right details, bottom left summary, bottom right résumé (and, with the sail
@@ -34,17 +35,17 @@ function Intro({ shown }: { shown: boolean }) {
 
   const [label, ...details] = profile.details;
   return (
-    <div ref={wrap} inert={!shown} className="pointer-events-none fixed inset-0 z-10">
+    <div ref={wrap} inert={!shown} style={screenBox} className="pointer-events-none z-10">
       {/* Faint Deep Ocean only where text sits: hazes behind the two top zones, fades at the left and bottom edges. */}
       <div
         aria-hidden
-        className={`pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_40%_36%_at_0%_0%,rgb(11_48_72/0.4),transparent),radial-gradient(ellipse_28%_26%_at_100%_0%,rgb(11_48_72/0.35),transparent),linear-gradient(90deg,rgb(11_48_72/0.2),transparent_35%),linear-gradient(0deg,rgb(11_48_72/0.22),transparent_30%)] transition-opacity duration-700 starting:opacity-0 motion-reduce:transition-none`}
+        className={`pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_40%_36%_at_0%_0%,rgb(11_48_72/0.4),transparent),radial-gradient(ellipse_28%_26%_at_100%_0%,rgb(11_48_72/0.35),transparent),linear-gradient(90deg,rgb(11_48_72/0.2),transparent_35%),linear-gradient(0deg,rgb(11_48_72/0.22),transparent_30%)] transition-opacity duration-700 starting:opacity-0 motion-reduce:transition-none`}
       />
       <section
         ref={ref}
         tabIndex={-1}
         aria-labelledby="intro-name"
-        className={`pointer-events-none fixed inset-0 flex flex-col px-5 pt-16 pb-5 text-[#DCEAF2] outline-none [text-shadow:0_1px_2px_rgb(11_48_72/0.6),0_0_6px_rgb(11_48_72/0.45),0_0_18px_rgb(11_48_72/0.3)] sm:grid sm:grid-cols-2 sm:grid-rows-[auto_1fr_auto] sm:gap-x-10 sm:px-10 sm:pt-10 sm:pb-8 lg:px-14 lg:pt-12 lg:pb-12`}
+        className={`pointer-events-none absolute inset-0 flex flex-col px-5 pt-[calc(var(--safe-t)+4rem)] pb-[calc(var(--safe-b)+1.25rem)] text-[#DCEAF2] outline-none [text-shadow:0_1px_2px_rgb(11_48_72/0.6),0_0_6px_rgb(11_48_72/0.45),0_0_18px_rgb(11_48_72/0.3)] sm:grid sm:grid-cols-2 sm:grid-rows-[auto_1fr_auto] sm:gap-x-10 sm:px-10 sm:pt-[calc(var(--safe-t)+2.5rem)] sm:pb-[calc(var(--safe-b)+2rem)] lg:px-14 lg:pt-[calc(var(--safe-t)+3rem)] lg:pb-[calc(var(--safe-b)+3rem)]`}
       >
         <div className="sm:col-start-1 sm:row-start-1">
           <h2 id="intro-name" className="overflow-hidden pb-1">

@@ -12,6 +12,7 @@ import {
 } from "@/experience/quality";
 import { useExp } from "@/experience/store";
 import { oceanStatus, oceanWarmupScene } from "./ocean/Ocean";
+import { bleed } from "./bleed";
 
 /** Last measured frame rate (written once a second by the governor; read by the dev overlay). */
 export const perfStats = { fps: 0 };
@@ -101,7 +102,7 @@ export function DevOverlay() {
     const id = setInterval(() => {
       const step = useExp.getState().step;
       if (el.current)
-        el.current.textContent = `quality ${step} · ${STEP_NAMES[step]} · ocean ${oceanStatus.model} · ${perfStats.fps.toFixed(0)} fps${pinnedStep() !== null ? " · pinned" : ""}`;
+        el.current.textContent = `quality ${step} · ${STEP_NAMES[step]} · ocean ${oceanStatus.model} · ${perfStats.fps.toFixed(0)} fps${pinnedStep() !== null ? " · pinned" : ""}${bleed.top ? ` · scroll ${Math.round(scrollY)}/${bleed.top}` : ""}`;
     }, 500);
     return () => clearInterval(id);
   }, []);
@@ -109,7 +110,7 @@ export function DevOverlay() {
     <div
       ref={el}
       aria-hidden
-      className="pointer-events-none fixed top-2 left-2 z-30 rounded bg-black/60 px-2 py-1 font-mono text-[11px] text-white"
+      className="pointer-events-none fixed top-[calc(var(--safe-t)+0.5rem)] left-[calc(var(--safe-l)+0.5rem)] z-30 max-w-[calc(100vw-8.5rem)] rounded bg-black/60 px-2 py-1 font-mono text-[11px] text-white"
     />
   );
 }

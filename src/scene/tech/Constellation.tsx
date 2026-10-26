@@ -28,6 +28,7 @@ import {
 import { MAST_CAMERA } from "@/experience/sequences/cameras";
 import { useExp } from "@/experience/store";
 import { screenFov } from "../CameraRig";
+import { bleed, visible } from "../bleed";
 import { DRAFT } from "../ship/buoyancy";
 import {
   CONSTELLATION,
@@ -157,19 +158,19 @@ const point = new Vector3();
 const projected = new Vector3();
 const toModel = new Vector3(0, DRAFT, 0);
 
-/** Ship-model point → screen px (y down), written into `out`. */
+/** Ship-model point → visible-screen px (y down), written into `out`; `canvas` is the whole canvas (bleed.ts). */
 function toScreen(
   p: Vector3,
   model: Matrix4 | undefined,
   camera: Camera,
-  size: { width: number; height: number },
+  canvas: { width: number; height: number },
   out: { x: number; y: number },
 ) {
   projected.copy(p);
   if (model) projected.applyMatrix4(model);
   projected.project(camera);
-  out.x = (projected.x * 0.5 + 0.5) * size.width;
-  out.y = (-projected.y * 0.5 + 0.5) * size.height;
+  out.x = (projected.x * 0.5 + 0.5) * canvas.width;
+  out.y = (-projected.y * 0.5 + 0.5) * canvas.height - bleed.top;
 }
 
 /** Each node's resting place in ship-model metres (MY STACK last), framed from the mast camera on this screen's aspect. */
@@ -292,8 +293,8 @@ const ease = (
 };
 
 export function Constellation() {
-  const size = useThree((s) => s.size);
-  const aspect = size.width / size.height;
+  const canvas = useThree((s) => s.size);
+  const aspect = visible(canvas).width / visible(canvas).height; // the visible screen's (bleed.ts)
   const count = iconCount(aspect);
   const slots = useMemo(() => slotsFor(aspect), [aspect]);
   const distances = useMemo(() => {
@@ -313,7 +314,8 @@ export function Constellation() {
     cells.needsUpdate = true;
   }, [count]);
 
-  useFrame(({ camera, clock, size }, delta) => {
+  useFrame(({ camera, clock, size: canvas }, delta) => {
+    const size = visible(canvas);
     const { geometry, lineMaterial, material } = gpu();
     material.uniforms.uDisc.value = isTall(size.width / size.height) ? 0.9 : 0.4;
     const reveal = constellation.reveal;
@@ -353,7 +355,7 @@ export function Constellation() {
       sizes.setX(i, (px * 2 * distances[i] * tan) / size.height);
       // Screen position and size for the DOM buttons and links (written in place: no garbage per frame).
       const s = (constellation.screen[i] ??= { x: 0, y: 0, size: 0, opacity: 0, link: 0 });
-      toScreen(point, group?.matrixWorld, camera, size, s);
+      toScreen(point, group?.matrixWorld, camera, canvas, s);
       s.size = px * (0.7 + 0.3 * r) * (1 + 0.1 * g.hover + 0.18 * g.selected);
       s.opacity = r;
       s.link = linkReveal(reveal, i, parents);
@@ -371,7 +373,7 @@ export function Constellation() {
     const metres = (px * 2 * distances[count] * tan) / size.height;
     sizes.setX(count, metres);
     const c = constellation.core;
-    toScreen(point, group?.matrixWorld, camera, size, c);
+    toScreen(point, group?.matrixWorld, camera, canvas, c);
     c.size = px * (0.7 + 0.3 * r) * (1 + 0.1 * g.hover + 0.18 * g.selected);
     c.opacity = r;
     centres.needsUpdate = true;

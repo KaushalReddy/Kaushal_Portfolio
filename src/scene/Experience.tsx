@@ -20,6 +20,7 @@ import { ErrorScreen } from "@/ui/ErrorScreen";
 import { Fallback } from "@/ui/Fallback";
 import { Nav } from "@/ui/Nav";
 import { CameraRig } from "./CameraRig";
+import { bleed } from "./bleed";
 import { CanvasBoundary } from "./CanvasBoundary";
 import { Birds } from "./environment/Birds";
 import { Environment } from "./environment/Environment";
@@ -72,6 +73,39 @@ export default function Experience() {
     return watchTabVisibility();
   }, []);
 
+  // No rubber-banding while the experience is mounted (a class: Next's CSS optimiser drops a :has() rule). On iOS the
+  // scene is taller than the screen by the bleed (bleed.ts) and the page holds itself scrolled to the top runway, so
+  // Safari's glass bars show the scene; touch drags never scroll it, except inside panels that scroll themselves.
+  const [stageHeight, setStageHeight] = useState<number | null>(null);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add("experience-page");
+    if (!bleed.top && !bleed.bottom) return () => root.classList.remove("experience-page");
+    const pin = () => window.scrollY !== bleed.top && window.scrollTo(0, bleed.top);
+    const fit = () => {
+      setStageHeight(innerHeight + bleed.top + bleed.bottom);
+      // Where the visible screen sits in the page, for the overlays (bleed.ts screenBox).
+      root.style.setProperty("--screen-top", `${bleed.top}px`);
+      root.style.setProperty("--screen-h", `${innerHeight}px`);
+      requestAnimationFrame(pin);
+    };
+    const noScroll = (e: TouchEvent) => {
+      if (!(e.target as Element | null)?.closest?.("[data-own-scroll]")) e.preventDefault();
+    };
+    fit();
+    addEventListener("resize", fit);
+    addEventListener("scroll", pin);
+    addEventListener("touchmove", noScroll, { passive: false });
+    return () => {
+      root.classList.remove("experience-page");
+      root.style.removeProperty("--screen-top");
+      root.style.removeProperty("--screen-h");
+      removeEventListener("resize", fit);
+      removeEventListener("scroll", pin);
+      removeEventListener("touchmove", noScroll);
+    };
+  }, []);
+
   // A failed load stays cached by the loader; drop it so Retry fetches again.
   useEffect(() => {
     if (name === "error")
@@ -88,8 +122,12 @@ export default function Experience() {
         <ErrorScreen />
       ) : (
         // At the helm: mild contrast and a subtle vignette (CSS: no GPU post pass; see the Phase 1 report on AO cost).
+        // Page content, not position: fixed, from the very top and the full large-viewport height: Safari 26 draws
+        // ordinary content behind its status bar and floating Liquid Glass toolbar, but tints solid bands over a fixed
+        // full-screen layer (owner, 2026-10-26: the sky and the sea should show through the glass).
         <div
-          className={`fixed inset-0 transition-[filter] duration-1000 ${name === "intro" ? "contrast-[1.06] saturate-[1.04]" : ""}`}
+          style={stageHeight ? { height: stageHeight } : undefined}
+          className={`absolute inset-x-0 top-0 h-lvh transition-[filter] duration-1000 ${name === "intro" ? "contrast-[1.06] saturate-[1.04]" : ""}`}
         >
           <CanvasBoundary>
             <Canvas

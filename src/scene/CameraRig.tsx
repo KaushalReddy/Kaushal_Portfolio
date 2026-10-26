@@ -3,6 +3,7 @@
 import { useFrame } from "@react-three/fiber";
 import { MathUtils, Matrix4, Vector3, type PerspectiveCamera } from "three";
 import { ARRIVAL_CAMERA } from "@/experience/sequences/cameras";
+import { bleed, visible } from "./bleed";
 import { fromPivot, orbit, orbitAim, orbitAround } from "./controls";
 import { DRAFT } from "./ship/buoyancy";
 import { shipPose } from "./ship/Ship";
@@ -41,13 +42,14 @@ const UP = new Vector3(0, 1, 0);
 
 export function CameraRig() {
   useFrame(({ camera, size }) => {
+    // The screen the composition is framed for (iOS draws extra rows under the browser's glass bars: bleed.ts).
+    const view = visible(size);
+    const aspect = view.width / view.height;
     // On deck the camera rides with the hull, so the wheel holds its place in frame while the ship bobs.
     carry.multiplyMatrices(shipPose, restInverse);
     orbitAround(rig.position, rig.orbit.az, rig.orbit.el, base);
     // Narrow screens: ease out about the pivot as the ship turns broadside, so it stays whole in frame.
-    orbit.tanHalfWidth =
-      Math.tan(MathUtils.degToRad(screenFov(ARRIVAL_CAMERA.fov, size.width / size.height)) / 2) *
-      (size.width / size.height);
+    orbit.tanHalfWidth = Math.tan(MathUtils.degToRad(screenFov(ARRIVAL_CAMERA.fov, aspect)) / 2) * aspect;
     // Narrow screens: one fixed distance far enough out for the side-on view, aimed at the ship's middle (arrival only).
     if (rig.orbit.fit !== 1) fromPivot(base, rig.orbit.fit);
     // The aim point swings round with the camera (azimuth only), so the ship stays framed as at arrival.
@@ -62,9 +64,14 @@ export function CameraRig() {
     }
     camera.lookAt(target); // world up: the horizon stays level, no roll
     const cam = camera as PerspectiveCamera;
-    const fov = screenFov(rig.fov, size.width / size.height);
-    if (cam.fov !== fov) {
+    const fov = screenFov(rig.fov, aspect);
+    // R3F resets the aspect to the whole canvas on resize; the frustum is the visible screen's, extended by the bleed.
+    if (cam.fov !== fov || cam.aspect !== aspect || (cam.view?.offsetY ?? 0) !== -bleed.top) {
       cam.fov = fov;
+      cam.aspect = aspect;
+      if (bleed.top || bleed.bottom)
+        cam.setViewOffset(view.width, view.height, 0, -bleed.top, view.width, size.height);
+      else cam.clearViewOffset();
       cam.updateProjectionMatrix();
     }
   });
