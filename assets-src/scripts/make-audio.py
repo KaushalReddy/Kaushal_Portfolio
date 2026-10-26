@@ -1,5 +1,6 @@
 """Ambience and cues: synthesised open-ocean loop, a gull loop layered from a CC0 field recording, a soft synthesised
-wooden creak for the wheel, and the sail reveal's rigging, canvas, wind and constellation cues.
+wooden creak for the wheel, the sail reveal's rigging, canvas, wind and constellation cues, and the voyage's wind,
+wake and hull layers.
 
 Usage (from the repo root; macOS afconvert does the MP3 decode and AAC encode):
   afconvert -f WAVE -d LEI16 assets-src/gulls/XC707075.mp3 assets-src/gulls/XC707075.wav
@@ -254,6 +255,56 @@ def ui_select(seconds=0.25):
     return stereo(x, 0.35)
 
 
+def seamless(out, fade):
+    """Crossfades the tail into the head (equal power) and drops the tail: a loop with no seam."""
+    f = int(fade * SR)
+    a = np.sqrt(np.linspace(0, 1, f))[:, None] if out.ndim > 1 else np.sqrt(np.linspace(0, 1, f))
+    out[:f] = out[:f] * a + out[-f:] * np.sqrt(1 - a**2)
+    return out[:-f]
+
+
+def wind_bed(seconds=24.0, fade=3.0):
+    """Sailing wind (Phase 4): a steady breath of wind over the deck, slow gusts, and a faint whistle in the rigging
+    that rises with them; seamless. Its level follows the ship's speed at runtime."""
+    n = int((seconds + fade) * SR)
+    gust = 0.55 + 0.45 * slow_noise(n, 2.2)
+    out = np.zeros((n, 2))
+    for ch in range(2):
+        white = rng.standard_normal(n)
+        body = band(white, 80, 500) + 0.35 * band(white, 500, 1800)
+        whistle_f = 820 + 160 * slow_noise(n, 1.7)
+        whistle = band(white, 760, 1050, 2) * (gust**3) * (0.5 + 0.5 * np.sin(2 * np.pi * np.cumsum(whistle_f / SR) * 0.002))
+        out[:, ch] = body * gust + 0.25 * whistle
+    out = seamless(out, fade)
+    return 0.5 * out / np.abs(out).max()
+
+
+def wake_loop(seconds=14.0, fade=2.0):
+    """Water along the hull under way (Phase 4): a rushing wash with the irregular splash of the bow wave and the churn
+    astern, seamless. Its level follows the ship's speed at runtime."""
+    n = int((seconds + fade) * SR)
+    out = np.zeros((n, 2))
+    for ch in range(2):
+        white = rng.standard_normal(n)
+        wash = band(white, 180, 2400) * (0.6 + 0.4 * slow_noise(n, 0.6))
+        splash = band(white, 900, 5000, 2) * (slow_noise(n, 0.09) ** 4)
+        swoosh = band(white, 60, 220) * (0.5 + 0.5 * slow_noise(n, 1.3))
+        out[:, ch] = wash + 0.8 * splash + 0.9 * swoosh
+    out = seamless(out, fade)
+    return 0.5 * out / np.abs(out).max()
+
+
+def hull_creak(seconds=1.8):
+    """The hull working in a swell (Phase 4): a long, low wooden groan (stick-slip slowing 32 → 14 Hz) through deep
+    timber resonances, played now and then, never on a rhythm."""
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    pulses = stick_slip(n, 32 - 18 * (t / seconds))
+    body = sum(g * band(pulses, f * 0.85, f * 1.15, 2) for f, g in [(170, 1.0), (360, 0.55), (720, 0.2)])
+    env = np.sin(np.pi * t / seconds) ** 1.2
+    return stereo(band(body * env, None, 1600, 2), 0.45)
+
+
 if __name__ == "__main__":
     src, out_dir = sys.argv[1], Path(sys.argv[2])
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -267,3 +318,7 @@ if __name__ == "__main__":
     write(out_dir / "sail-rustle-loop.wav", sail_rustle_loop())
     write(out_dir / "tech-appear.wav", tech_appear())
     write(out_dir / "ui-select.wav", ui_select())
+    # Phase 4 (appended, so the files above come out byte-identical: the generator is seeded and order-dependent).
+    write(out_dir / "wind-bed.wav", wind_bed())
+    write(out_dir / "wake-loop.wav", wake_loop())
+    write(out_dir / "hull-creak.wav", hull_creak())

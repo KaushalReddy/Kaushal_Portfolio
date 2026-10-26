@@ -20,7 +20,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from "three";
-import { PROBES } from "../ship/buoyancy";
+import { PROBES, probesInWorld, type Placement } from "../ship/buoyancy";
 import { CASCADES, CHOPPINESS, FFT_CASCADES, FFT_SIZE } from "./spectrum";
 
 /** Bound in place of a dropped cascade: zero displacement, foam, slope and slope². */
@@ -178,6 +178,15 @@ export class OceanFFT {
   static supported(renderer: WebGLRenderer) {
     return renderer.extensions.has("EXT_color_buffer_float");
   }
+
+  /** The probes follow the ship as it sails (buoyancy.ts probesInWorld); heights are read where it was ~2 frames ago. */
+  placeProbes(place: Placement) {
+    probesInWorld(place, this.probeWorld);
+    (this.probe.uniforms.uProbes.value as Vector2[]).forEach((v, i) =>
+      v.set(this.probeWorld[2 * i], this.probeWorld[2 * i + 1]),
+    );
+  }
+  private probeWorld = new Float64Array(PROBES.length * 2);
 
   /** Latest water heights at PROBES (m), 1–2 frames old; `ready` once the first readback lands. */
   readonly heights = new Float32Array(PROBES.length);

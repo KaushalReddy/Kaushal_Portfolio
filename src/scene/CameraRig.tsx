@@ -6,7 +6,7 @@ import { ARRIVAL_CAMERA } from "@/experience/sequences/cameras";
 import { bleed, visible } from "./bleed";
 import { fromPivot, orbit, orbitAim, orbitAround } from "./controls";
 import { DRAFT } from "./ship/buoyancy";
-import { shipPose } from "./ship/Ship";
+import { shipPlace, shipPose } from "./ship/Ship";
 
 // Sole owner of the camera. It sums one-writer layers: the base pose (GSAP sequences), the orbit offset (orbit
 // controller, arrival only) and the look offset (look controller, at the helm only); see controls.ts.
@@ -22,7 +22,51 @@ export const rig = {
   orbit: { az: 0, el: 0, fit: 1 },
   /** Gaze offset (radians; yaw + = right, pitch + = up) turning the view about the eye; at the helm only. */
   look: { yaw: 0, pitch: 0 },
+  /**
+   * 0 … 1 blend from the base pose to the voyage's follow camera (GSAP: setSail, travel). The follow pose is derived
+   * every frame from where the ship lies (ship/Ship.tsx shipPlace), so the camera follows without owning the ship.
+   */
+  follow: 0,
 };
+
+/**
+ * The follow camera, in the ship's heading frame (x = port, z = bow): behind the starboard quarter and above, looking
+ * ahead of the bow, so the sails read against the sea and the way ahead is in view.
+ */
+export const FOLLOW_CAMERA = {
+  offset: new Vector3(-12, 15, -58),
+  lookAhead: new Vector3(0, 7, 28),
+  fov: 50,
+  /** How quickly the view swings after the ship's heading in a bend (1/s): gentle, never a whip. */
+  turnRate: 0.9,
+};
+/** Lift (m) at the middle of the blend into or out of the follow view: the path clears the rigging. */
+const FOLLOW_ARC = 6;
+let followYaw: number | null = null;
+const followPos = new Vector3();
+const followAim = new Vector3();
+
+/** The follow camera's position and aim for the ship at shipPlace, its heading eased by `dt` (null: snap). */
+function followPose(dt: number | null) {
+  const yaw = shipPlace.yaw;
+  if (followYaw === null || dt === null || shipPlace.cut) followYaw = yaw;
+  else
+    followYaw +=
+      Math.atan2(Math.sin(yaw - followYaw), Math.cos(yaw - followYaw)) *
+      (1 - Math.exp(-FOLLOW_CAMERA.turnRate * dt));
+  const c = Math.cos(followYaw);
+  const s = Math.sin(followYaw);
+  const place = (v: Vector3, out: Vector3) =>
+    out.set(shipPlace.x + v.x * c + v.z * s, v.y, shipPlace.z - v.x * s + v.z * c);
+  place(FOLLOW_CAMERA.offset, followPos);
+  place(FOLLOW_CAMERA.lookAhead, followAim);
+}
+
+/** Back to the arrival: the follow view off and its heading forgotten. */
+export function resetFollow() {
+  rig.follow = 0;
+  followYaw = null;
+}
 
 /** The vertical FOV used on this screen: portrait screens widen it so the composition keeps its landscape width. */
 export function screenFov(fov: number, aspect: number) {
@@ -41,7 +85,7 @@ const right = new Vector3();
 const UP = new Vector3(0, 1, 0);
 
 export function CameraRig() {
-  useFrame(({ camera, size }) => {
+  useFrame(({ camera, size }, dt) => {
     // The screen the composition is framed for (iOS draws extra rows under the browser's glass bars: bleed.ts).
     const view = visible(size);
     const aspect = view.width / view.height;
@@ -56,6 +100,13 @@ export function CameraRig() {
     orbitAround(orbitAim(rig.target, rig.orbit.fit, aimAt), rig.orbit.az, 0, aimAt);
     camera.position.lerpVectors(base, onShip.copy(base).applyMatrix4(carry), rig.anchor);
     target.lerpVectors(aimAt, onShip.copy(aimAt).applyMatrix4(carry), rig.anchor);
+    // The voyage: blend to the follow camera, lifting over the rigging on the way.
+    if (rig.follow > 0) {
+      followPose(Math.min(dt, 0.1));
+      camera.position.lerp(followPos, rig.follow);
+      camera.position.y += FOLLOW_ARC * Math.sin(Math.PI * rig.follow);
+      target.lerp(followAim, rig.follow);
+    } else followYaw = null;
     if (rig.look.yaw || rig.look.pitch) {
       gaze.subVectors(target, camera.position);
       right.crossVectors(gaze, UP).normalize();

@@ -9,7 +9,11 @@ import { useExp } from "./store";
 import { orbit, resetControls } from "@/scene/controls";
 import { reducedMotion } from "@/lib/motion";
 import { enteringHelm, resetToArrival } from "./sequences/enteringHelm";
+import { resetVoyage } from "./route";
 import { resetReveal, revealEndPose, sailReveal, sailRevealCut } from "./sequences/sailReveal";
+import { setSail, setSailCut } from "./sequences/setSail";
+import { travel, travelCut } from "./sequences/travel";
+import { resetFollow } from "@/scene/CameraRig";
 
 type Run = { id: number; seq: ExpState["name"]; tl: gsap.core.Timeline; done: boolean };
 
@@ -96,22 +100,26 @@ export function startDirector(getWheel: () => Object3D | null) {
       resetToArrival(w);
       resetReveal();
       resetControls();
+      resetVoyage(); // the ship back where it lay at arrival (Ship.tsx sees the jump as a cut: no streaking wake)
+      resetFollow();
     }
     // The glide starts from wherever the visitor has orbited to.
     if (state.name === "enteringHelm") start("enteringHelm", (play) => enteringHelm(w, play, orbit.take()));
     // Scrubbed by scrolling (paused until committed); with reduced motion, a short veiled cut that plays at once.
     if (state.name === "sailReveal")
       start("sailReveal", (play) => (reducedMotion() ? sailRevealCut(play) : sailReveal(play)));
+    // Set Sail: the wind catches the sail and the ship gathers way along the route (with reduced motion, a veiled cut).
+    if (state.name === "departing")
+      start("departing", (play) => (reducedMotion() ? setSailCut(play) : setSail(play)));
     if (state.name === "travelling") {
-      // Leaving the helm or a half-done reveal by the nav: the sail is set before going on (and the constellation
-      // shows only at the skills station, placed there on arrival below).
+      // Leaving the helm or a half-done reveal by the nav: the sail is set before going on (the constellation shows
+      // only at the skills station).
       if (prev.name === "intro" || prev.name === "sailReveal") revealEndPose({ camera: false, icons: false });
-      // shortcut: nav stub completes on the next tick with no camera move; Phase 4 replaces it with route travel.
-      start("travelling", () => gsap.timeline());
+      // From wherever the ship is, even mid-passage (a new destination replaces the old one without a stop).
+      const target = state.target;
+      start("travelling", () => (reducedMotion() ? travelCut(target) : travel(target)));
     }
-    // Skills reached by the nav: jump to the reveal's end (the constellation is framed from the mast camera).
-    if (state.name === "techExplore" && prev.name === "travelling") revealEndPose();
-    // Later phases: setSail, dock, contact.
+    // Later phases: dock, contact.
   };
   // Any new state object ends the current run (RESTART, NAVIGATE retargets, SEQ_DONE) before the next one starts.
   const unsubscribe = useExp.subscribe((s, prev) => {

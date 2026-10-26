@@ -278,6 +278,10 @@ function gpu() {
   const globes = { wide: globeGeometry(4, 3), tall: globeGeometry(3, 1) };
   return (objects = { material, geometry, lineMaterial, globes });
 }
+/** How far the network drifts aft (m) and up, and how much it shrinks, as the ship sails away (constellation.depart). */
+const DEPART_AFT = 30;
+const DEPART_RISE = 5;
+const DEPART_SHRINK = 0.35;
 /** Hover, selection and dimming, eased in and out by the render loop (reveal comes from GSAP); MY STACK last. */
 const GLOW = [...CONSTELLATION, null].map(() => ({ hover: 0, selected: 0, dim: 0 }));
 const ease = (
@@ -319,9 +323,13 @@ export function Constellation() {
     const { geometry, lineMaterial, material } = gpu();
     material.uniforms.uDisc.value = isTall(size.width / size.height) ? 0.9 : 0.4;
     const reveal = constellation.reveal;
-    geometry.instanceCount = reveal > 0 ? count + 1 : 0;
-    lineMaterial.visible = reveal > 0; // the material, not the object, so the warm-up precompiles it
-    if (reveal <= 0) {
+    // Sailing away: the network drifts aft and up in ship space, shrinks and fades; once gone it stops updating.
+    const depart = constellation.depart;
+    const fade = 1 - depart;
+    const shown = reveal > 0 && fade > 0;
+    geometry.instanceCount = shown ? count + 1 : 0;
+    lineMaterial.visible = shown; // the material, not the object, so the warm-up precompiles it
+    if (!shown) {
       constellation.screen.length = 0;
       constellation.core.opacity = 0;
       return;
@@ -346,36 +354,39 @@ export function Constellation() {
       point.x += 0.1 * Math.sin(t * 0.55 + i * 1.9) * e;
       point.y += 0.14 * Math.sin(t * 0.7 + i * 2.3) * e;
       point.z += 0.08 * Math.cos(t * 0.45 + i * 1.3) * e;
+      point.z -= DEPART_AFT * depart;
+      point.y += DEPART_RISE * depart;
       centres.setXYZ(i, point.x, point.y, point.z);
       const g = GLOW[i];
       ease(g, k, constellation.hover === i, chosen === i, path !== null && !path.includes(i));
-      states.setXYZW(i, r, g.hover, g.selected, g.dim);
+      states.setXYZW(i, r * fade, g.hover, g.selected, g.dim);
       // A set on-screen size at the icon's resting distance, so sizes stay in one gentle hierarchy on any screen.
       const px = iconPixels(distances[i], size.width, size.height);
-      sizes.setX(i, (px * 2 * distances[i] * tan) / size.height);
+      sizes.setX(i, ((px * 2 * distances[i] * tan) / size.height) * (1 - DEPART_SHRINK * depart));
       // Screen position and size for the DOM buttons and links (written in place: no garbage per frame).
       const s = (constellation.screen[i] ??= { x: 0, y: 0, size: 0, opacity: 0, link: 0 });
       toScreen(point, group?.matrixWorld, camera, canvas, s);
       s.size = px * (0.7 + 0.3 * r) * (1 + 0.1 * g.hover + 0.18 * g.selected);
-      s.opacity = r;
+      s.opacity = r * fade;
       s.link = linkReveal(reveal, i, parents);
     }
     constellation.screen.length = count;
     // MY STACK fades in first where it rests, with the same slow drift.
     const r = coreReveal(reveal);
     point.copy(slots[count]);
-    point.y += 0.1 * Math.sin(t * 0.5);
+    point.y += 0.1 * Math.sin(t * 0.5) + DEPART_RISE * depart;
+    point.z -= DEPART_AFT * depart;
     centres.setXYZ(count, point.x, point.y, point.z);
     const g = GLOW[CONSTELLATION.length];
     ease(g, k, constellation.coreHover, selected === STACK_ID, false);
-    states.setXYZW(count, r, g.hover, g.selected, 0);
+    states.setXYZW(count, r * fade, g.hover, g.selected, 0);
     const px = iconPixels(distances[count], size.width, size.height) * 1.15;
-    const metres = (px * 2 * distances[count] * tan) / size.height;
+    const metres = ((px * 2 * distances[count] * tan) / size.height) * (1 - DEPART_SHRINK * depart);
     sizes.setX(count, metres);
     const c = constellation.core;
     toScreen(point, group?.matrixWorld, camera, canvas, c);
     c.size = px * (0.7 + 0.3 * r) * (1 + 0.1 * g.hover + 0.18 * g.selected);
-    c.opacity = r;
+    c.opacity = r * fade;
     centres.needsUpdate = true;
     states.needsUpdate = true;
     sizes.needsUpdate = true;
@@ -385,7 +396,7 @@ export function Constellation() {
       globe.current.scale.setScalar(metres * 0.62 * (0.6 + 0.4 * r));
       globe.current.rotation.set(0.35, 0.5 + 0.25 * Math.sin(t * 0.15), 0.2);
     }
-    lineMaterial.opacity = 0.22 * r;
+    lineMaterial.opacity = 0.22 * r * fade;
   });
 
   return (

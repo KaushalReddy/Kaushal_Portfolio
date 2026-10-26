@@ -43,6 +43,7 @@ test("lite page renders without 3D", async ({ page }) => {
 });
 
 test("the collapsed menu is keyboard accessible and jumps to a station", async ({ page }) => {
+  test.slow(); // Phase 4: the menu now sails there, and the follow view is heavy on software WebGL
   await page.goto("/?test=fast&step=1");
   const state = page.locator("[data-exp-state]");
   await expect(state).toHaveAttribute("data-exp-state", "arrival");
@@ -55,7 +56,7 @@ test("the collapsed menu is keyboard accessible and jumps to a station", async (
   await expect(menu).toBeFocused();
   await page.keyboard.press("Enter"); // reopens from the keyboard
   await page.getByRole("button", { name: "Contact" }).click();
-  await expect(state).toHaveAttribute("data-exp-state", "contact");
+  await expect(state).toHaveAttribute("data-exp-state", "contact", { timeout: 240_000 });
 });
 
 test("mute persists across reloads", async ({ page }) => {

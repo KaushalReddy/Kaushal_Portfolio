@@ -6,6 +6,8 @@ import { MathUtils, Matrix4, type Group, type Mesh, type MeshStandardMaterial } 
 import { profileOf, useExp } from "@/experience/store";
 import { measureHull } from "../ocean/hull";
 import { oceanSim } from "../ocean/fft";
+import { audio } from "@/audio/audio";
+import { ROUTE_LENGTH, routePose, voyage } from "@/experience/route";
 import { DRAFT, INERTIA, poseFromFFT, targetPose } from "./buoyancy";
 import { useTexture } from "@react-three/drei";
 import { DECK_DETAIL, addDeckDetail, prepareDetailTexture } from "./deckDetail";
@@ -21,6 +23,31 @@ import { Constellation } from "../tech/Constellation";
 export const SHIP_URL = "/models/ship-pinnace.glb";
 /** The hull's damped transform, written here every frame (buoyancy owns it); CameraRig only reads it. */
 export const shipPose = new Matrix4().makeTranslation(0, -DRAFT, 0);
+/**
+ * Where the ship lies on its route this frame (experience/route.ts, from GSAP's voyage.u), without the bob: the
+ * follow camera, the wake, the birds and the ocean's hull mask read it. `cut` is set for one frame after a jump
+ * (a reduced-motion cut or a restart), so trails restart instead of streaking.
+ */
+export const shipPlace = { x: 0, z: 0, yaw: 0, cut: false };
+/** Outward heel in a bend (rad per (rad/s × m/s)) and its limit: restrained, a hint of weight, not a race boat. */
+const BANK = 0.006;
+const MAX_BANK = 0.06;
+/** Bow up as she gathers way, down as she slows (rad per m/s²), and its limit. */
+const TRIM = 0.012;
+const MAX_TRIM = 0.025;
+/** How quickly the heading follows the direction she moves in (1/s), and the speed (m/s) below which it holds. */
+const HELM_RATE = 3;
+const STEERAGE = 0.4;
+/** States that play a cinematic: no random hull creaks over them. */
+const CINEMATIC = new Set(["loading", "enteringHelm", "sailReveal", "departing", "travelling"]);
+let lastU = 0;
+let lastX = 0;
+let lastZ = 0;
+let heading: number | null = null;
+let lastYaw = 0;
+let bank = 0;
+let trim = 0;
+const turnTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
 // The sail texture is weathered grey; a >1 cream multiplier lifts it to clean canvas without a new texture.
 const SAIL_TINT = [1.85, 1.7, 1.38] as const;
@@ -88,21 +115,68 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
     if (fades.current.length) fades.current = updateFades(fades.current, clock.elapsedTime);
     const g = hull.current;
     if (!g) return;
-    // FFT sea: heights read back from the GPU (1–2 frames old, smoothed by the damping below); else the Gerstner sea.
-    const sim = oceanSim.current;
-    const pose = sim?.ready
-      ? poseFromFFT(sim.heights, clock.elapsedTime)
-      : targetPose(clock.elapsedTime, profileOf(useExp.getState()).waves);
     const step = Math.min(dt, 0.1); // no lurch after a stalled frame
+    // On the route (GSAP owns voyage.u, side and facing; this loop only reads them and derives speed and heading).
+    routePose(voyage.u, shipPlace, voyage.side);
+    const dx = shipPlace.x - lastX;
+    const dz = shipPlace.z - lastZ;
+    const moved = Math.hypot(dx, dz);
+    shipPlace.cut = moved > 40; // a cut, not a speed: one frame never covers 40 m
+    const ground = step > 0 && !shipPlace.cut ? moved / step : 0;
+    if (step > 0) {
+      const before = voyage.ground;
+      voyage.speed = MathUtils.damp(
+        voyage.speed,
+        shipPlace.cut ? 0 : ((voyage.u - lastU) * ROUTE_LENGTH) / step,
+        6,
+        step,
+      );
+      voyage.ground = MathUtils.damp(voyage.ground, ground, 6, step);
+      trim = MathUtils.damp(
+        trim,
+        MathUtils.clamp((-TRIM * (voyage.ground - before)) / step, -MAX_TRIM, MAX_TRIM),
+        2,
+        step,
+      );
+    }
+    // The bow follows the way she moves (so she sails her turns); at rest it lies along the route, bow to `facing`.
+    const along = shipPlace.yaw + (voyage.facing < 0 ? Math.PI : 0);
+    const want = ground > STEERAGE ? Math.atan2(dx, dz) : along;
+    if (heading === null || shipPlace.cut) heading = along;
+    else heading += turnTo(heading, want) * (1 - Math.exp(-HELM_RATE * step));
+    shipPlace.yaw = heading;
+    const yawRate = step > 0 && !shipPlace.cut ? turnTo(lastYaw, shipPlace.yaw) / step : 0;
+    lastU = voyage.u;
+    lastX = shipPlace.x;
+    lastZ = shipPlace.z;
+    lastYaw = shipPlace.yaw;
+    // The soundscape follows the motion itself (wind and wake with the speed), not a timer.
+    audio.sailing(voyage.ground, step, !CINEMATIC.has(useExp.getState().state.name));
+    bank = MathUtils.damp(
+      bank,
+      MathUtils.clamp(BANK * yawRate * voyage.ground, -MAX_BANK, MAX_BANK),
+      1.5,
+      step,
+    );
+    // FFT sea: heights read back from the GPU under the probes (1–2 frames old, smoothed by the damping below); else
+    // the Gerstner sea. Both sample where the ship is now.
+    const sim = oceanSim.current;
+    sim?.placeProbes(shipPlace);
+    const pose = sim?.ready
+      ? poseFromFFT(sim.heights, clock.elapsedTime, shipPlace)
+      : targetPose(clock.elapsedTime, profileOf(useExp.getState()).waves, shipPlace);
+    g.position.x = shipPlace.x;
+    g.position.z = shipPlace.z;
+    g.rotation.y = shipPlace.yaw; // rotation order YXZ: pitch and roll stay the ship's own at any heading
     g.position.y = MathUtils.damp(g.position.y, pose.y, INERTIA, step);
-    g.rotation.x = MathUtils.damp(g.rotation.x, pose.pitch, INERTIA, step);
-    g.rotation.z = MathUtils.damp(g.rotation.z, pose.roll, INERTIA, step);
+    g.rotation.x = MathUtils.damp(g.rotation.x, pose.pitch + trim, INERTIA, step);
+    g.rotation.z = MathUtils.damp(g.rotation.z, pose.roll + bank, INERTIA, step);
     g.updateMatrix();
     shipPose.copy(g.matrix);
   });
 
   return (
-    <group ref={hull} position-y={-DRAFT}>
+    <group ref={hull} position-y={-DRAFT} rotation-order="YXZ">
       <primitive object={scene} />
 
       <Helm wheelRef={wheelRef} />
