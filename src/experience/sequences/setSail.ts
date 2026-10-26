@@ -4,8 +4,9 @@ import { FOLLOW_CAMERA, rig } from "@/scene/CameraRig";
 import { dissolve } from "@/scene/ship/dissolve";
 import { sail } from "@/scene/ship/sail";
 import { constellation } from "@/scene/tech/icons";
-import { ROUTE_LENGTH, STATION_U, travelProfile, voyage } from "../route";
+import { STATION_U, voyage } from "../route";
 import { revealUi } from "./sailReveal";
+import { passage } from "./travel";
 
 // The departure (docs/PLAN.md Phase 4): the wind catches the sail, the ship gathers way along the route to the first
 // station, the camera blends from the mast view into the follow view and the tech constellation falls away behind.
@@ -32,8 +33,6 @@ export function toFollow(tl: gsap.core.Timeline, at: number, duration: number) {
 }
 
 export function setSail(play: (cue: Cue) => void) {
-  const target = STATION_U.journey;
-  const { duration, ease } = travelProfile(Math.abs(target - voyage.u) * ROUTE_LENGTH);
   const tl = gsap
     .timeline()
     .call(() => play("ropeTension"), [], 0)
@@ -41,8 +40,9 @@ export function setSail(play: (cue: Cue) => void) {
     // The canvas fills past full as the gust hits, then settles; the braces were hauled taut in the reveal.
     .to(sail.belly, { value: 1.14, duration: 0.6, ease: "power2.out" }, 0.25)
     .to(sail.belly, { value: 1, duration: 1.4, ease: "sine.inOut" }, 0.85)
-    .to(constellation, { depart: 1, duration: 3, ease: "power1.in" }, 0.3)
-    .to(voyage, { u: target, duration, ease }, ANTICIPATION);
+    .to(constellation, { depart: 1, duration: 3, ease: "power1.in" }, 0.3);
+  // Home after a voyage she lies facing back the way she came: she comes about first (travel.ts passage).
+  passage(tl, "journey", ANTICIPATION);
   toFollow(tl, 0.5, 4);
   return tl;
 }
@@ -51,7 +51,8 @@ export function setSail(play: (cue: Cue) => void) {
 export function setSailCut(play: (cue: Cue) => void) {
   return veiledCut(() => {
     voyage.u = STATION_U.journey;
-    voyage.turn = 0;
+    voyage.side = 0;
+    voyage.facing = 1;
     rig.follow = 1;
     rig.fov = FOLLOW_CAMERA.fov;
     constellation.depart = 1;

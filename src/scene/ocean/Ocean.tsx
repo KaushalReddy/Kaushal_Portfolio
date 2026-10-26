@@ -384,8 +384,10 @@ function oceanMaterial(fft: boolean, uniforms: Uniforms, fade = false) {
         // Foam noise only where foam can appear (most of the sea has none): 3 noise octaves per pixel are not free.
         vec2 wakeUv = (vWorld.xz - uWakeArea.xy) / uWakeArea.z + 0.5;
         float wakeIn = uWakeOn * step(0.0, min(wakeUv.x, wakeUv.y)) * step(max(wakeUv.x, wakeUv.y), 1.0);
-        float wake = wakeIn > 0.0 ? texture2D(uWake, wakeUv).r : 0.0;
-        float n = (S.foam > 0.003 || hullD < 1.2 || wake > 0.01) ? foamNoise(vP0, footprint) : 0.0;
+        vec2 wakeTex = wakeIn > 0.0 ? texture2D(uWake, wakeUv).rg : vec2(0.0);
+        float wake = wakeTex.r, bowArms = wakeTex.g;
+        bool inWake = wake > 0.01 || bowArms > 0.01;
+        float n = (S.foam > 0.003 || hullD < 1.2 || inWake) ? foamNoise(vP0, footprint) : 0.0;
         float edge = 0.1 + min(2.0 * footprint, 0.15);
         float whitecap = S.foam * smoothstep(0.5 - edge, 0.5 + edge, n * 0.7 + S.foam * 0.5);
         // At the hull: foam only where a wave rides up the hull (water above the level the ship floats at), stronger
@@ -398,10 +400,23 @@ function oceanMaterial(fft: boolean, uniforms: Uniforms, fade = false) {
         float push = clamp(ride * 0.9 + hullEnd * 0.45 + bowWave * 0.8, 0.0, 1.0) * smoothstep(0.3, 0.75, n + 0.25 * ride + 0.3 * bowWave) * max(patches, bowWave);
         float reach = 0.12 + 0.55 * push + 0.35 * hullEnd * ride;
         float waterline = push * (1.0 - smoothstep(reach * (0.35 + 0.4 * n), reach + footprint, hullD)) * step(-0.05, hullD);
-        // The wake: churned foam broken up by the same noise (strands, not a painted stripe), over paler aerated water.
-        float wakeFoam = wake * smoothstep(0.45, 0.9, n * 0.95 + wake * 0.2);
-        outgoingLight += uSunlit * wake * 0.05;
-        float foam = clamp(max(max(whitecap, waterline * 0.55), wakeFoam * 0.6), 0.0, 1.0) * (1.0 - smoothstep(600.0, 1500.0, dist));
+        // The wake. Lace: ridged noise (thin bright veins between dark cells) drifting slowly, as foam breaks up into a
+        // web of streaks rather than blobs; the finer octave drops out below the pixel footprint.
+        float lace = 0.0;
+        if (inWake) {
+          float fine = smoothstep(1.5, 4.0, 1.0 / (4.2 * footprint));
+          float r1 = 1.0 - abs(2.0 * vnoise(vP0 * 1.4 + vec2(3.1, uTime * 0.12)) - 1.0);
+          float r2 = 1.0 - abs(2.0 * vnoise(vP0 * 4.2 - vec2(uTime * 0.2, 1.7)) - 1.0);
+          lace = r1 * r1 * mix(0.75, r2, fine);
+        }
+        // Churn: solid white off the transom, opening astern into lace over paler, aerated (turquoise) water,
+        float wakeFoam = wake * smoothstep(1.1 - wake * 0.9, 1.35 - wake * 0.8, lace + n * 0.35);
+        // mottled by the noise, so its edge melts into the sea instead of a band.
+        outgoingLight = mix(outgoingLight, uSunlit * 0.8 + vec3(0.03), wake * wake * (0.12 + 0.3 * n));
+        // The bow waves: thin broken white crests along the arms, with a faint lift of the water under them.
+        float armFoam = bowArms * smoothstep(0.45, 0.8, lace * 0.8 + n * 0.4);
+        outgoingLight += uSunlit * bowArms * 0.08;
+        float foam = clamp(max(max(whitecap, waterline * 0.55), max(wakeFoam * 0.85, armFoam * 0.7)), 0.0, 1.0) * (1.0 - smoothstep(600.0, 1500.0, dist));
         vec3 foamColor = vec3(0.86, 0.9, 0.93) * (0.75 + 0.25 * max(S.normal.y, 0.0));
         outgoingLight = mix(outgoingLight + uSunlit * whitecap * 0.25, foamColor, foam * 0.9);
 
@@ -545,7 +560,7 @@ export function Ocean() {
     uniforms.uShipLevel.value = shipPose.elements[13] + DRAFT; // the water level the hull currently floats at
     uniforms.uShipPlace.value.set(shipPlace.x, shipPlace.z, Math.cos(shipPlace.yaw), Math.sin(shipPlace.yaw));
     uniforms.uWakeOn.value = wake.on;
-    uniforms.uShipSpeed.value = Math.abs(voyage.speed);
+    uniforms.uShipSpeed.value = voyage.ground;
     const sim = oceanSim.current;
     if (sim) {
       // The sea is simulated at 30 Hz (every other frame at 60 fps): slow swells hide the step; it halves the FFT cost.

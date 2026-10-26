@@ -99,24 +99,49 @@ test("a new destination mid-departure carries on from where the ship is: no jump
   expect(seqDone()).toHaveLength(1); // the cancelled departure never completes
 });
 
-test("changing course mid-passage: the latest destination wins; sailing back, the ship comes about bow first", () => {
+test("changing course mid-passage: the latest destination wins; sailing back, the ship comes about in a sailed turn", () => {
   send({ type: "SET_SAIL" });
   skipSequence();
   send({ type: "NAVIGATE", target: "contact" });
   timeline().progress(0.5);
   const u = voyage.u;
   expect(u).toBeGreaterThan(STATION_U.journey);
+  voyage.speed = 12; // under way, as the render loop measures it
   send({ type: "NAVIGATE", target: "journey" }); // back the way she came
   expect(voyage.u).toBe(u);
   const tl = timeline();
-  // She turns before moving back: early in the run progress holds while the heading swings round.
-  tl.time(1);
-  expect(voyage.u).toBeCloseTo(u, 5);
-  expect(voyage.turn).toBeGreaterThan(0);
+  // She carries on ahead while she turns off to starboard (no spinning on the spot), then heads back bow first.
+  tl.time(2);
+  expect(voyage.u).toBeGreaterThan(u);
+  expect(voyage.side).toBeGreaterThan(0);
+  expect(voyage.facing).toBe(1);
   tl.progress(1);
   expect(state()).toBe("voyage");
   expect(voyage.u).toBeCloseTo(STATION_U.journey, 5);
-  expect(voyage.turn).toBeCloseTo(Math.PI, 5);
+  expect(voyage.side).toBeCloseTo(0, 5); // back on the route
+  expect(voyage.facing).toBe(-1);
+});
+
+test("Set Sail again after sailing home comes about first, so she never sails stern first", () => {
+  send({ type: "SET_SAIL" });
+  skipSequence();
+  send({ type: "NAVIGATE", target: "skills" });
+  skipSequence();
+  expect(state()).toBe("techExplore");
+  expect(voyage.facing).toBe(-1); // home, lying the way she came
+  expect([voyage.u, voyage.side]).toEqual([0, 0]); // a skip through the turn lands exactly home, on the route
+  voyage.speed = 0;
+  send({ type: "SET_SAIL" });
+  const tl = timeline();
+  const uAt = (t: number) => (tl.time(t), voyage.u);
+  // Leaving bow first means heading towards -u, round a turn to starboard, before sailing up the route.
+  expect(uAt(3)).toBeLessThan(0);
+  expect(voyage.side).toBeLessThan(0);
+  tl.progress(1);
+  expect(state()).toBe("voyage");
+  expect(voyage.facing).toBe(1);
+  expect(voyage.u).toBeCloseTo(STATION_U.journey, 5);
+  expect(voyage.side).toBeCloseTo(0, 5);
 });
 
 test("progress never jumps and never overshoots the destination along a passage", () => {
@@ -164,7 +189,7 @@ test("restart mid-passage: back at the arrival, the ship where she lay, the foll
   old.progress(0.4);
   send({ type: "RESTART" });
   expect(state()).toBe("arrival");
-  expect([voyage.u, voyage.turn, rig.follow, constellation.depart]).toEqual([0, 0, 0, 0]);
+  expect([voyage.u, voyage.side, voyage.facing, rig.follow, constellation.depart]).toEqual([0, 0, 1, 0, 0]);
   const before = seqDone().length;
   old.progress(1); // a late completion of the killed run
   expect(seqDone()).toHaveLength(before);

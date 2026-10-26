@@ -68,32 +68,59 @@ export const STATION_U = Object.fromEntries(
 const tangent = new Vector3();
 const point = new Vector3();
 
-/** The route at progress u: position (x, z) and heading (yaw, radians; 0 = +z, positive turns towards +x). */
-export function routePose(u: number, out = { x: 0, z: 0, yaw: 0 }) {
+/**
+ * The route at progress u, `side` metres to starboard of it (starboard when facing +u): position (x, z) and the
+ * route's heading there (yaw, radians; 0 = +z, positive turns towards +x). Past either end the route runs on straight,
+ * so a ship coming about at the first or last station has open water to turn in.
+ */
+export function routePose(u: number, out = { x: 0, z: 0, yaw: 0 }, side = 0) {
   const t = tAt(u);
   curve.getPoint(t, point);
   curve.getTangent(t, tangent);
-  out.x = point.x;
-  out.z = point.z;
+  const beyond = (u - MathUtils.clamp(u, 0, 1)) * ROUTE_LENGTH;
+  // Starboard of a heading (sin y, cos y) is (-cos y, sin y): port is +x at yaw 0.
+  out.x = point.x + tangent.x * beyond - tangent.z * side;
+  out.z = point.z + tangent.z * beyond + tangent.x * side;
   out.yaw = Math.atan2(tangent.x, tangent.z);
   return out;
 }
 
 /**
- * The voyage's live values. GSAP owns `u` (route progress) and `turn` (0, or π when sailing back towards an earlier
- * station, so the bow leads); the ship's render loop writes `speed` (m/s along the route, signed) from how `u` moved.
+ * The voyage's live values. GSAP owns `u` (route progress), `side` (metres off the route to starboard, only while
+ * coming about and settling back onto the route) and `facing` (+1: bow towards +u, −1: sailing back). The ship's render
+ * loop writes `speed` (m/s along the route, signed) and `ground` (m/s over the sea) from how the ship moved; its
+ * heading follows its motion (ship/Ship.tsx), so turns are sailed, never spun on the spot.
  */
-export const voyage = { u: 0, turn: 0, speed: 0 };
+export const voyage = { u: 0, side: 0, facing: 1, speed: 0, ground: 0 };
 
 /** Back to the arrival: the ship at the start of the route, at rest, bow forward. */
 export function resetVoyage() {
   voyage.u = 0;
-  voyage.turn = 0;
+  voyage.side = 0;
+  voyage.facing = 1;
   voyage.speed = 0;
+  voyage.ground = 0;
 }
 
-/** Cruising limits of a passage between stations (cinematic, not literal: the ship's length is ~40 m). */
-export const TRAVEL = { minSeconds: 6, maxSeconds: 14, cruise: 28 };
+/**
+ * Cruising limits of a passage between stations: about 11–20 knots (the ship is ~34 m long), cinematic but with the
+ * weight of a sailing ship rather than a speedboat.
+ */
+export const TRAVEL = { minSeconds: 8, maxSeconds: 22, cruise: 14 };
+
+/**
+ * Coming about: a sailed half circle to starboard (radius, metres), entered at the speed already under way and left at
+ * `speed` m/s, never quicker than `minSeconds`. It ends 2 × radius off the route, which the passage then closes.
+ */
+export const COME_ABOUT = { radius: 24, speed: 8, minSeconds: 7 };
+
+/** The half circle from `v0` m/s: its duration and its ease (heading change 0 … 1 over normalised time). */
+export function comeAboutProfile(v0 = 0) {
+  const arc = Math.PI * COME_ABOUT.radius;
+  // Mean speed of a Hermite ease is the mean of its end speeds, near enough: pick the duration from it.
+  const duration = Math.max(COME_ABOUT.minSeconds, arc / Math.max(1, (v0 + COME_ABOUT.speed) / 2));
+  return { duration, ease: hermite((v0 * duration) / arc, (COME_ABOUT.speed * duration) / arc) };
+}
 
 /**
  * A passage of `distance` metres (≥ 0) starting at speed `v0` (m/s, ≥ 0, in the direction of travel) and ending at
@@ -106,14 +133,15 @@ export function travelProfile(distance: number, v0 = 0) {
   return { duration, ease: hermite((v0 * duration) / distance) };
 }
 
-/** Ease 0 → 1 with start slope `m0` (normalised speed) and end slope 0; m0 is capped at 3, where it stays monotone. */
-export function hermite(m0: number) {
-  const m = MathUtils.clamp(m0, 0, 3);
+/** Ease 0 → 1 with start and end slopes (normalised speeds), each capped at 3, where it stays monotone. */
+export function hermite(m0: number, m1 = 0) {
+  let a = Math.max(m0, 0);
+  let b = Math.max(m1, 0);
+  const k = Math.min(1, 3 / (Math.hypot(a, b) || 1)); // inside the radius-3 circle: monotone (Fritsch–Carlson)
+  a *= k;
+  b *= k;
   return (x: number) => {
     const s = MathUtils.clamp(x, 0, 1);
-    return (3 - 2 * s) * s * s + m * s * (1 - s) * (1 - s);
+    return (3 - 2 * s) * s * s + a * s * (1 - s) * (1 - s) - b * s * s * (1 - s);
   };
 }
-
-/** Coming to rest from `speed` m/s: the distance (m) it takes and how long (s). */
-export const STOP = { metresPerMps: 1, seconds: 2 };

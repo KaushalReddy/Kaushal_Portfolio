@@ -1,5 +1,13 @@
 import { expect, test } from "vitest";
-import { ROUTE_LENGTH, STATION_U, TRAVEL, routePose, travelProfile } from "./route";
+import {
+  ROUTE_LENGTH,
+  STATION_U,
+  TRAVEL,
+  comeAboutProfile,
+  hermite,
+  routePose,
+  travelProfile,
+} from "./route";
 
 const DEG = Math.PI / 180;
 
@@ -66,4 +74,27 @@ test("a passage eases to rest without running backwards, from rest or from the s
     expect(startSpeed).toBeCloseTo(Math.min(v0, (3 * distance) / duration), 0);
   }
   expect(travelProfile(0).duration).toBe(0);
+});
+
+test("off the route: `side` is to starboard, and past either end the route runs on straight", () => {
+  const at = routePose(0);
+  expect(routePose(0, undefined, 10).x).toBeCloseTo(at.x - 10 * Math.cos(at.yaw), 6); // starboard is -x at yaw 0
+  const back = routePose(-20 / ROUTE_LENGTH);
+  expect(Math.hypot(back.x - at.x, back.z - at.z)).toBeCloseTo(20, 6);
+  expect(back.yaw).toBeCloseTo(at.yaw, 9);
+});
+
+test("coming about eases from the speed under way to its own speed, never backwards", () => {
+  for (const v0 of [0, 8, 25]) {
+    const { duration, ease } = comeAboutProfile(v0);
+    expect(ease(0)).toBe(0);
+    expect(ease(1)).toBeCloseTo(1, 9);
+    let prev = 0;
+    for (let i = 1; i <= 200; i++) {
+      expect(ease(i / 200)).toBeGreaterThanOrEqual(prev - 1e-12);
+      prev = ease(i / 200);
+    }
+    expect(duration).toBeGreaterThan(0);
+  }
+  expect(hermite(0, 1)(0.5)).toBeCloseTo(0.375, 9);
 });

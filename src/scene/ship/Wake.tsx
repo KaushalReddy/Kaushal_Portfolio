@@ -22,10 +22,11 @@ import { voyage } from "@/experience/route";
 import { useExp } from "@/experience/store";
 import { shipPlace } from "./Ship";
 
-// The ship's wake (docs/PLAN.md Phase 4). A bounded history of where the stern has been, drawn each frame as a tapered
-// ribbon (narrow at the stern, spreading and fading behind) into a small top-down texture centred on the ship; the
-// ocean shader reads it as foam, broken up by its own foam noise, so the wake lies in the water and rides every wave.
-// No fluid simulation, no second ocean. Nothing is drawn once the wake has faded.
+// The ship's wake (docs/PLAN.md Phase 4). A bounded history of where the stern has been, drawn each frame as one ribbon
+// into a small top-down texture centred on the ship: red is the churned water behind the stern (narrow, spreading and
+// settling astern), green the two arms of the Kelvin wake, the bow waves running out at 19.5° on either side from the
+// stem. The ocean shader reads it as foam and aerated water broken up by its own noise, so the wake lies in the water
+// and rides every wave. No fluid simulation, no second ocean. Nothing is drawn once the wake has faded.
 
 /** Area the wake texture covers (m, square, centred on the ship) and its resolution on each quality tier. */
 const AREA = 256;
@@ -35,22 +36,26 @@ const TIERS = {
 };
 /** Quality steps from which the simpler wake is used (experience/quality.ts: no shadows, smaller FFT and below). */
 const ADAPTIVE_FROM = 3;
-/** The stern, ship-local z (m): the wake starts just aft of the transom. */
+/** The stern and the stem, ship-local z (m): the churned wake starts just aft of the transom, the bow waves at the stem. */
 const STERN_Z = -17;
-/** Half width (m) at the stern, how fast it spreads (m per m astern) and its limit. */
-const WIDTH = { stern: 2.2, spread: 0.1, max: 10 };
-/** Distance astern (m) over which the churned water settles (exponential). */
-const SETTLE = 55;
+const BOW_Z = 15;
+/** Half width (m) of the churned wake at the stern, how fast it spreads (m per m astern) and its limit. */
+const WIDTH = { stern: 2.6, spread: 0.12, max: 12 };
+/** The Kelvin arms: half width at the stem (m, the half beam) and tan 19.47°, their angle to the track. */
+const ARMS = { stem: 4.2, spread: 0.354 };
+/** Distance astern (m) over which the churned water settles, and over which the bow waves die away (exponential). */
+const SETTLE = 70;
+const ARMS_FADE = 60;
 /** Speeds (m/s) between which a fresh stretch of wake goes from nothing to full strength. */
-const STRENGTH = [1, 18] as const;
+const STRENGTH = [1, 12] as const;
 
 type Point = { x: number; z: number; yaw: number; t: number; strength: number };
 
 const vertexShader = /* glsl */ `
   attribute float aSide;
-  attribute float aI;
+  attribute vec3 aI;
   varying float vSide;
-  varying float vI;
+  varying vec3 vI;
   void main() {
     vSide = aSide;
     vI = aI;
@@ -59,11 +64,14 @@ const vertexShader = /* glsl */ `
 `;
 const fragmentShader = /* glsl */ `
   varying float vSide;
-  varying float vI;
+  varying vec3 vI; // churn, arms, the churn's half width as a share of the ribbon's
   void main() {
-    // Soft across the ribbon: the churned middle strongest, the edges dissolving into the sea.
-    float across = 1.0 - smoothstep(0.3, 1.0, abs(vSide));
-    gl_FragColor = vec4(vI * across, 0.0, 0.0, 1.0);
+    float x = abs(vSide);
+    // The churn: strongest in the middle, its edges dissolving into the sea.
+    float churn = 1.0 - smoothstep(0.35 * vI.z, vI.z, x);
+    // The arms: a crest at the ribbon's edges, sharp outside, trailing a little inside (the bow wave's back).
+    float arms = smoothstep(0.8, 0.96, x) * (1.0 - smoothstep(0.97, 1.0, x));
+    gl_FragColor = vec4(vI.x * churn, vI.y * arms, 0.0, 1.0);
   }
 `;
 
@@ -74,14 +82,14 @@ export const wake = {
   on: 0,
 };
 
-const MAX = TIERS.high.points + 1; // + the live point at the stern
+const MAX = TIERS.high.points + 2; // + the live points at the stem and the stern
 const positions = new Float32Array(MAX * 2 * 3);
 const sides = new Float32Array(MAX * 2);
-const intensities = new Float32Array(MAX * 2);
+const intensities = new Float32Array(MAX * 2 * 3);
 const geometry = new BufferGeometry();
 geometry.setAttribute("position", new BufferAttribute(positions, 3));
 geometry.setAttribute("aSide", new BufferAttribute(sides, 1));
-geometry.setAttribute("aI", new BufferAttribute(intensities, 1));
+geometry.setAttribute("aI", new BufferAttribute(intensities, 3));
 {
   const index: number[] = [];
   for (let i = 0; i < MAX - 1; i++) index.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2);
@@ -97,7 +105,7 @@ const material = new ShaderMaterial({
   depthTest: false,
   depthWrite: false,
   side: DoubleSide, // the strip's winding flips with the direction of travel; never cull it
-  blending: CustomBlending, // where the ribbon crosses itself in a turn, keep the stronger, never sum to a blaze
+  blending: CustomBlending, // where the ribbon crosses itself in a turn, keep the stronger (per channel), never sum
   blendEquation: MaxEquation,
   blendSrc: OneFactor,
   blendDst: OneFactor,
@@ -131,7 +139,7 @@ export function Wake() {
     const c = Math.cos(shipPlace.yaw);
     const s = Math.sin(shipPlace.yaw);
     const stern = { x: shipPlace.x + STERN_Z * s, z: shipPlace.z + STERN_Z * c };
-    const strength = MathUtils.smoothstep(Math.abs(voyage.speed), STRENGTH[0], STRENGTH[1]);
+    const strength = MathUtils.smoothstep(voyage.ground, STRENGTH[0], STRENGTH[1]);
     const last = history[0];
     if (!last ? strength > 0 : Math.hypot(stern.x - last.x, stern.z - last.z) >= tier.spacing) {
       history.unshift({ ...stern, yaw: shipPlace.yaw, t: now, strength });
@@ -146,19 +154,24 @@ export function Wake() {
     // Centre the texture on the ship; the ribbon is written straight into its clip space.
     wake.area.set(shipPlace.x, shipPlace.z, AREA);
     const half = AREA / 2;
-    const points = [{ ...stern, yaw: shipPlace.yaw, t: now, strength }, ...history];
-    let astern = 0;
+    const bow = { x: shipPlace.x + BOW_Z * s, z: shipPlace.z + BOW_Z * c };
+    const points = [
+      { ...bow, yaw: shipPlace.yaw, t: now, strength },
+      { ...stern, yaw: shipPlace.yaw, t: now, strength },
+      ...history,
+    ];
+    let astern = STERN_Z - BOW_Z; // metres behind the stern (negative alongside the hull)
     points.forEach((p, i) => {
       if (i > 0) astern += Math.hypot(p.x - points[i - 1].x, p.z - points[i - 1].z);
-      const w = Math.min(WIDTH.stern + WIDTH.spread * astern, WIDTH.max);
+      const fromBow = astern + BOW_Z - STERN_Z;
+      const churnWidth = Math.min(WIDTH.stern + WIDTH.spread * Math.max(astern, 0), WIDTH.max);
+      const w = Math.max(ARMS.stem + ARMS.spread * fromBow, churnWidth);
       const age = MathUtils.clamp((now - p.t) / tier.life, 0, 1);
-      // Rises over the first few metres off the transom, fades with age and with distance astern.
-      const intensity =
-        0.85 *
-        p.strength *
-        (1 - age) ** 1.5 *
-        MathUtils.smoothstep(astern, 0, 3) *
-        Math.exp(-astern / SETTLE);
+      const fade = p.strength * (1 - age) ** 1.5;
+      // Churn rises over the first few metres off the transom (none alongside the hull) and settles astern.
+      const churn = 0.9 * fade * MathUtils.smoothstep(astern, 0, 3) * Math.exp(-Math.max(astern, 0) / SETTLE);
+      // The bow waves build along the hull and die away astern.
+      const arms = 0.8 * fade * MathUtils.smoothstep(fromBow, 0, 8) * Math.exp(-fromBow / ARMS_FADE);
       const px = Math.cos(p.yaw);
       const pz = -Math.sin(p.yaw); // the ship's port direction
       for (const [k, side] of [
@@ -168,7 +181,9 @@ export function Wake() {
         const v = 2 * i + k;
         positions[3 * v] = (p.x + side * w * px - shipPlace.x) / half;
         positions[3 * v + 1] = (p.z + side * w * pz - shipPlace.z) / half;
-        intensities[v] = Math.max(intensity, 0);
+        intensities[3 * v] = Math.max(churn, 0);
+        intensities[3 * v + 1] = Math.max(arms, 0);
+        intensities[3 * v + 2] = churnWidth / w;
       }
     });
     geometry.setDrawRange(0, (points.length - 1) * 6);
@@ -181,7 +196,7 @@ export function Wake() {
     const clearAlpha = gl.getClearAlpha();
     gl.autoClear = true;
     gl.setRenderTarget(wake.target);
-    gl.setClearColor(0x000000, 0); // R = wake foam
+    gl.setClearColor(0x000000, 0); // R = churn, G = bow waves
     gl.render(scene, camera);
     gl.setRenderTarget(previous);
     gl.setClearColor(clearColor, clearAlpha); // the main frame's clear is left as it was
