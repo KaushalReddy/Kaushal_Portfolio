@@ -14,6 +14,11 @@ const LIVE: Partial<Record<string, string>> = {
   intro: "At the helm",
   sailReveal: "Unfurling the sail",
   techExplore: "The sail is set. Technologies are shown around the mast.",
+  departing: "Setting sail.",
+  voyage: "Under way. Arrived at the journey.",
+  travelling: "Sailing to the next station.",
+  port: "Arrived at the projects.",
+  contact: "Arrived at the contact horizon.",
 };
 
 // DOM mirrors of 3D interactions (keyboard, screen readers, tests). data-exp-state exposes the machine state.
@@ -66,19 +71,13 @@ export function Controls() {
         </button>
       )}
       {name === "techExplore" && (
-        // Hand-off to the departure (Phase 4), kept small in the clear bottom-right corner, apart from the technology
-        // descriptions. shortcut: the voyage does not exist yet, so the control says so instead of dispatching
-        // SET_SAIL into an empty state; wire it to SET_SAIL when the departing sequence lands.
+        // The voyage begins (sequences/setSail.ts): small, in the clear bottom-right corner, apart from the
+        // technology descriptions. The machine ignores a repeat once departing, so a double tap starts it once.
         <button
-          className="fixed right-[calc(var(--safe-r)+1rem)] bottom-[calc(var(--safe-b)+1.25rem)] flex min-h-11 cursor-not-allowed flex-col items-end justify-center rounded-full border border-[#8BE0EC]/40 bg-[#0B3048]/55 px-4 py-1.5 text-[#DCEAF2] backdrop-blur-sm transition-colors hover:border-[#8BE0EC]/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8BE0EC] sm:right-[calc(var(--safe-r)+2.5rem)] sm:bottom-[calc(var(--safe-b)+1.75rem)] lg:right-[calc(var(--safe-r)+3.5rem)]"
-          aria-disabled="true"
-          aria-describedby="set-sail-note"
-          onClick={(e) => e.preventDefault()}
+          className="fixed right-[calc(var(--safe-r)+1rem)] bottom-[calc(var(--safe-b)+1.25rem)] flex min-h-11 cursor-pointer items-center justify-center rounded-full border border-[#8BE0EC]/40 bg-[#0B3048]/55 px-5 py-2 text-[0.75rem] font-semibold tracking-[0.2em] text-[#DCEAF2] uppercase backdrop-blur-sm transition-colors hover:border-[#8BE0EC]/80 hover:text-[#F5FAFF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8BE0EC] active:scale-95 sm:right-[calc(var(--safe-r)+2.5rem)] sm:bottom-[calc(var(--safe-b)+1.75rem)] lg:right-[calc(var(--safe-r)+3.5rem)]"
+          onClick={() => dispatch({ type: "SET_SAIL" })}
         >
-          <span className="text-[0.7rem] font-semibold tracking-[0.2em] uppercase">Set Sail</span>
-          <span id="set-sail-note" className="text-[0.6rem] tracking-[0.06em] text-[#8BE0EC]">
-            The voyage is coming soon
-          </span>
+          Set Sail
         </button>
       )}
     </div>

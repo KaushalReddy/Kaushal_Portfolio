@@ -8,6 +8,8 @@ import { LOGOS } from "./logos";
 export const constellation = {
   /** 0 hidden … 1 every icon in place (sequences/sailReveal.ts). */
   reveal: 0,
+  /** 0 … 1 as the ship sails away (GSAP: setSail, travel): the network drifts aft, shrinks and fades behind it. */
+  depart: 0,
   /** Index of the hovered or focused icon, or -1. */
   hover: -1,
   /** MY STACK (the centre node) hovered or focused. */

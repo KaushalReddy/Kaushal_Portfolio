@@ -29,6 +29,7 @@ import { Interaction } from "./Interaction";
 import { DevOverlay, Governor, WarmUp } from "./Performance";
 import { COMPASS_URL, HELM_URL, LANTERN_URL } from "./ship/Helm";
 import { SHIP_URL, Ship } from "./ship/Ship";
+import { Wake } from "./ship/Wake";
 
 /**
  * Keeps scene time continuous across a hidden tab. R3F restarts its clock at 0 whenever `frameloop` changes (the
@@ -142,6 +143,7 @@ export default function Experience() {
                 <Environment />
                 <Birds />
                 <Ocean />
+                <Wake />
                 <Ship wheelRef={wheel} />
                 <Interaction wheel={wheel} />
                 <CameraRig />

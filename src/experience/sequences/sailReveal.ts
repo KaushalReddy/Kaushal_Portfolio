@@ -124,6 +124,7 @@ export function resetReveal() {
   furlSail();
   braces.slack.value = BRACE_SLACK;
   constellation.reveal = 0;
+  constellation.depart = 0;
   constellation.hover = -1;
   revealUi.intro = 1;
   revealUi.veil = 0;

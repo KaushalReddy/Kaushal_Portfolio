@@ -64,7 +64,8 @@ export function TechConstellation() {
   const [parents] = useState(() =>
     parentsOf(layoutFor(innerWidth / innerHeight)).slice(0, CONSTELLATION.length),
   );
-  if (state.name !== "techExplore" && state.name !== "sailReveal") return null;
+  // Departing: only the network stays, fading as the ship sails away (no buttons: nothing can be selected).
+  if (state.name !== "techExplore" && state.name !== "sailReveal" && state.name !== "departing") return null;
   const selected = state.name === "techExplore" ? state.selected : undefined;
   return (
     <div style={screenBox} className="pointer-events-none z-10">
@@ -113,7 +114,7 @@ function Network({ parents, selected }: { parents: number[]; selected?: string }
       if (!a || !b || draw <= 0) return;
       const target = onPath ? 2 : constellation.hover === i ? 1 : 0;
       const e = (emphasis.current[i] += (target - emphasis.current[i]) * k);
-      const dim = 1 - 0.55 * focus.current * (onPath ? 0 : 1);
+      const dim = (1 - 0.55 * focus.current * (onPath ? 0 : 1)) * (1 - constellation.depart);
       const d = linkPath(b, a, view);
       for (const el of [line, glow, pulse]) el.setAttribute("d", d);
       line.style.strokeDashoffset = glow.style.strokeDashoffset = String(1 - draw);

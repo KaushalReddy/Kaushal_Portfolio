@@ -6,6 +6,8 @@ import { MathUtils, Matrix4, type Group, type Mesh, type MeshStandardMaterial } 
 import { profileOf, useExp } from "@/experience/store";
 import { measureHull } from "../ocean/hull";
 import { oceanSim } from "../ocean/fft";
+import { audio } from "@/audio/audio";
+import { ROUTE_LENGTH, routePose, voyage } from "@/experience/route";
 import { DRAFT, INERTIA, poseFromFFT, targetPose } from "./buoyancy";
 import { useTexture } from "@react-three/drei";
 import { DECK_DETAIL, addDeckDetail, prepareDetailTexture } from "./deckDetail";
@@ -21,6 +23,20 @@ import { Constellation } from "../tech/Constellation";
 export const SHIP_URL = "/models/ship-pinnace.glb";
 /** The hull's damped transform, written here every frame (buoyancy owns it); CameraRig only reads it. */
 export const shipPose = new Matrix4().makeTranslation(0, -DRAFT, 0);
+/**
+ * Where the ship lies on its route this frame (experience/route.ts, from GSAP's voyage.u), without the bob: the
+ * follow camera, the wake, the birds and the ocean's hull mask read it. `cut` is set for one frame after a jump
+ * (a reduced-motion cut or a restart), so trails restart instead of streaking.
+ */
+export const shipPlace = { x: 0, z: 0, yaw: 0, cut: false };
+/** Outward heel in a bend (rad per (rad/s × m/s)) and its limit: restrained, a hint of weight, not a race boat. */
+const BANK = 0.006;
+const MAX_BANK = 0.06;
+/** States that play a cinematic: no random hull creaks over them. */
+const CINEMATIC = new Set(["loading", "enteringHelm", "sailReveal", "departing", "travelling"]);
+let lastU = 0;
+let lastYaw = 0;
+let bank = 0;
 
 // The sail texture is weathered grey; a >1 cream multiplier lifts it to clean canvas without a new texture.
 const SAIL_TINT = [1.85, 1.7, 1.38] as const;
@@ -88,21 +104,46 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
     if (fades.current.length) fades.current = updateFades(fades.current, clock.elapsedTime);
     const g = hull.current;
     if (!g) return;
-    // FFT sea: heights read back from the GPU (1–2 frames old, smoothed by the damping below); else the Gerstner sea.
-    const sim = oceanSim.current;
-    const pose = sim?.ready
-      ? poseFromFFT(sim.heights, clock.elapsedTime)
-      : targetPose(clock.elapsedTime, profileOf(useExp.getState()).waves);
     const step = Math.min(dt, 0.1); // no lurch after a stalled frame
+    // Along the route (GSAP owns voyage.u and voyage.turn; this loop only reads them and derives the speed).
+    routePose(voyage.u, shipPlace);
+    shipPlace.yaw += voyage.turn;
+    const moved = (voyage.u - lastU) * ROUTE_LENGTH;
+    shipPlace.cut = Math.abs(moved) > 40; // a cut, not a speed: one frame never covers 40 m
+    if (step > 0) voyage.speed = MathUtils.damp(voyage.speed, shipPlace.cut ? 0 : moved / step, 6, step);
+    const yawRate =
+      step > 0 && !shipPlace.cut
+        ? Math.atan2(Math.sin(shipPlace.yaw - lastYaw), Math.cos(shipPlace.yaw - lastYaw)) / step
+        : 0;
+    lastU = voyage.u;
+    lastYaw = shipPlace.yaw;
+    // The soundscape follows the motion itself (wind and wake with the speed), not a timer.
+    audio.sailing(Math.abs(voyage.speed), step, !CINEMATIC.has(useExp.getState().state.name));
+    bank = MathUtils.damp(
+      bank,
+      MathUtils.clamp(BANK * yawRate * Math.abs(voyage.speed), -MAX_BANK, MAX_BANK),
+      1.5,
+      step,
+    );
+    // FFT sea: heights read back from the GPU under the probes (1–2 frames old, smoothed by the damping below); else
+    // the Gerstner sea. Both sample where the ship is now.
+    const sim = oceanSim.current;
+    sim?.placeProbes(shipPlace);
+    const pose = sim?.ready
+      ? poseFromFFT(sim.heights, clock.elapsedTime, shipPlace)
+      : targetPose(clock.elapsedTime, profileOf(useExp.getState()).waves, shipPlace);
+    g.position.x = shipPlace.x;
+    g.position.z = shipPlace.z;
+    g.rotation.y = shipPlace.yaw; // rotation order YXZ: pitch and roll stay the ship's own at any heading
     g.position.y = MathUtils.damp(g.position.y, pose.y, INERTIA, step);
     g.rotation.x = MathUtils.damp(g.rotation.x, pose.pitch, INERTIA, step);
-    g.rotation.z = MathUtils.damp(g.rotation.z, pose.roll, INERTIA, step);
+    g.rotation.z = MathUtils.damp(g.rotation.z, pose.roll + bank, INERTIA, step);
     g.updateMatrix();
     shipPose.copy(g.matrix);
   });
 
   return (
-    <group ref={hull} position-y={-DRAFT}>
+    <group ref={hull} position-y={-DRAFT} rotation-order="YXZ">
       <primitive object={scene} />
 
       <Helm wheelRef={wheelRef} />

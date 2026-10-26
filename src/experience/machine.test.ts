@@ -100,3 +100,17 @@ test("the glide rests in intro, where navigation works again (it is ignored mid-
     target: "contact",
   });
 });
+
+test("a new destination is accepted mid-departure (Phase 4), and the arrival at a station follows the target", () => {
+  const departing = transition({ name: "techExplore" }, { type: "SET_SAIL" });
+  expect(departing).toEqual({ name: "departing" });
+  const travelling = transition(departing, { type: "NAVIGATE", target: "projects" });
+  expect(travelling).toEqual({ name: "travelling", target: "projects" });
+  // Retargeting mid-passage gives a new state object (the director starts afresh from where the ship is).
+  const retarget = transition(travelling, { type: "NAVIGATE", target: "journey" });
+  expect(retarget).toEqual({ name: "travelling", target: "journey" });
+  expect(retarget).not.toBe(travelling);
+  expect(transition(retarget, { type: "SEQ_DONE", seq: "travelling", runId: 1 })).toEqual({ name: "voyage" });
+  // Set Sail is ignored once under way.
+  expect(transition(departing, { type: "SET_SAIL" })).toBe(departing);
+});

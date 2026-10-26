@@ -58,6 +58,7 @@ const NAVIGABLE = new Set<ExpState["name"]>([
   "intro",
   "sailReveal",
   "techExplore",
+  "departing", // a new destination mid-departure: the ship carries on from where it is
   "voyage",
   "port",
   "contact",

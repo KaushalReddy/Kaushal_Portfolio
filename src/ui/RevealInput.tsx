@@ -18,6 +18,8 @@ gsap.registerPlugin(Observer);
 const INTRO_SETTLE_MS = 1500;
 const KEYS = new Set(["ArrowDown", "PageDown", " "]);
 const SCROLLING = new Set(["intro", "sailReveal"]);
+/** States whose reduced-motion variant is a cut under the veil (sailReveal, setSail, travel). */
+const VEILED = new Set(["sailReveal", "departing", "travelling"]);
 
 /**
  * Scroll, swipe and keys for the sail reveal (docs/PLAN.md "Scroll interaction"). GSAP Observer listens only at the
@@ -111,8 +113,8 @@ export function RevealInput() {
   // Reduced motion: the reveal is a cut under this veil (sequences/sailReveal.ts sailRevealCut).
   useAnimationFrame(() => {
     if (veil.current) veil.current.style.opacity = String(revealUi.veil);
-  }, name === "sailReveal");
-  return name === "sailReveal" ? (
+  }, VEILED.has(name));
+  return VEILED.has(name) ? (
     <div
       ref={veil}
       aria-hidden

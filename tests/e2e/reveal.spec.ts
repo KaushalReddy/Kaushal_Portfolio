@@ -56,10 +56,10 @@ test("scrolling at the helm starts the reveal; it ends at the constellation, whi
   await page.getByRole("button", { name: /all skills/i }).click();
   await expect(page.locator("#all-skills").getByRole("button", { name: "React", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
-  // The voyage is not built yet: Set Sail says so and goes nowhere.
-  const setSail = page.getByRole("button", { name: /Set Sail/ });
-  await expect(setSail).toHaveAttribute("aria-disabled", "true");
-  await expect(setSail).toHaveAccessibleDescription("The voyage is coming soon");
+  // Set Sail is a live control from Phase 4 (sailing itself: voyage.spec.ts).
+  const setSail = page.getByRole("button", { name: "Set Sail" });
+  await expect(setSail).toBeEnabled();
+  await expect(setSail).not.toHaveAttribute("aria-disabled");
 });
 
 test("the Unfurl cue and the ↓ key each play the reveal to the end", async ({ page }) => {

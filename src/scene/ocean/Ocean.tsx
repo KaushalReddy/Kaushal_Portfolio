@@ -26,7 +26,9 @@ import { profileOf, useExp } from "@/experience/store";
 import { SUN } from "../environment/Environment";
 import { BAND_DEG, SKY_BAND, SKY_YAW } from "../environment/sky";
 import { DRAFT } from "../ship/buoyancy";
-import { shipPose } from "../ship/Ship";
+import { voyage } from "@/experience/route";
+import { shipPlace, shipPose } from "../ship/Ship";
+import { wake } from "../ship/Wake";
 import { bakeDetail } from "./detail";
 import { OceanFFT, ZERO_TEXTURE, oceanSim } from "./fft";
 import { HULL_SAMPLES, HULL_Z, hullExtent, hullProfile } from "./hull";
@@ -141,6 +143,10 @@ const fragmentPars = /* glsl */ `
   uniform vec3 uSunDir;
   uniform vec2 uWind;
   uniform float uReflectTint, uHazeDistance, uShipLevel;
+  uniform vec4 uShipPlace; // world x, z of the ship and cos, sin of its heading (it sails: ship/Ship.tsx shipPlace)
+  uniform sampler2D uWake; // the ship's wake, drawn top-down round the ship (ship/Wake.tsx)
+  uniform vec3 uWakeArea; // its centre x, z and size (m)
+  uniform float uWakeOn, uShipSpeed; // read the wake at all; the ship's speed (m/s) for the bow wave
   varying vec3 vWorld;
 
   // variance: slope variance the pixel cannot resolve (becomes roughness); foam: 0–1 whitecap coverage.
@@ -235,6 +241,10 @@ const fragmentPars = /* glsl */ `
 
   // Signed distance (m, ship-local xz) to the hull's waterline outline: < 0 inside the hull. Beyond the transom and
   // the stem it measures to the hull's end, so the water astern and ahead is near the hull too.
+  vec2 shipLocal(vec2 w) {
+    vec2 d = w - uShipPlace.xy;
+    return vec2(d.x * uShipPlace.z - d.y * uShipPlace.w, d.x * uShipPlace.w + d.y * uShipPlace.z);
+  }
   float hullDistance(vec2 p) {
     float zc = clamp(p.y, uHullExtent.x, uHullExtent.y);
     float u = (zc - uHullZ.x) / (uHullZ.y - uHullZ.x) * ${HULL_SAMPLES}.0 - 0.5;
@@ -330,7 +340,8 @@ function oceanMaterial(fft: boolean, uniforms: Uniforms, fade = false) {
         float NdotV = clamp(dot(S.normal, -toFrag), 0.0, 1.0);
         float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
         float dist = length(vWorld.xz - cameraPosition.xz);
-        float hullD = hullDistance(vWorld.xz);
+        vec2 sl = shipLocal(vWorld.xz); // the hull's own frame, wherever the ship has sailed to
+        float hullD = hullDistance(sl);
         // Body: Deep water in troughs, on wave faces turned towards the viewer (they show the water, not the sky) and
         // looking steeply down near the ship; Main ocean elsewhere.
         float flatNdotV = clamp(-toFrag.y, 0.0, 1.0);
@@ -344,7 +355,7 @@ function oceanMaterial(fft: boolean, uniforms: Uniforms, fade = false) {
         vec3 body = mix(uMain, uDeep, clamp(max(down, trough * 0.85) + face * 0.7 * faceFade, 0.0, 1.0));
         // Hull contact: the water darkens beside the hull (its shadow and the sky it blocks), most under the overhanging
         // stern and bow; a gradual falloff, not a decal edge.
-        float hullEnd = smoothstep(7.0, 15.0, abs(vWorld.z - 0.5));
+        float hullEnd = smoothstep(7.0, 15.0, abs(sl.y - 0.5));
         float contact = pow(1.0 - smoothstep(0.0, 2.2 + 2.0 * hullEnd, hullD), 1.6);
         body *= 1.0 - (0.6 + 0.25 * hullEnd) * contact;
         // Subsurface Sunlit water: thin crests lit from behind (looking towards the sun through them), and around foam.
@@ -363,7 +374,7 @@ function oceanMaterial(fft: boolean, uniforms: Uniforms, fade = false) {
         float lowSky = 1.0 - smoothstep(0.02, 0.3, reflDir.y);
         vec3 reflected = mix(totalSpecular, tinted, max(uReflectTint, lowSky));
         // The hull blocks the sky it stands in front of, and shows as a dark, wave-distorted reflection.
-        float hullRefl = hullReflection(vWorld, reflDir);
+        float hullRefl = hullReflection(vec3(sl.x, vWorld.y, sl.y), vec3(shipLocal(reflDir.xz + uShipPlace.xy), reflDir.y).xzy);
         reflected *= mix(1.0, 0.12, max(contact * 0.75, hullRefl * 0.9));
         // The hull's reflection carries a little of its warm wood, so it reads as a reflection, not a shadow.
         reflected += vec3(0.035, 0.022, 0.012) * hullRefl * (1.0 - contact * 0.5);
@@ -371,18 +382,26 @@ function oceanMaterial(fft: boolean, uniforms: Uniforms, fade = false) {
 
         // Foam: whitecaps (persistent on the FFT path), soft-edged and broken into wind streaks.
         // Foam noise only where foam can appear (most of the sea has none): 3 noise octaves per pixel are not free.
-        float n = (S.foam > 0.003 || hullD < 1.2) ? foamNoise(vP0, footprint) : 0.0;
+        vec2 wakeUv = (vWorld.xz - uWakeArea.xy) / uWakeArea.z + 0.5;
+        float wakeIn = uWakeOn * step(0.0, min(wakeUv.x, wakeUv.y)) * step(max(wakeUv.x, wakeUv.y), 1.0);
+        float wake = wakeIn > 0.0 ? texture2D(uWake, wakeUv).r : 0.0;
+        float n = (S.foam > 0.003 || hullD < 1.2 || wake > 0.01) ? foamNoise(vP0, footprint) : 0.0;
         float edge = 0.1 + min(2.0 * footprint, 0.15);
         float whitecap = S.foam * smoothstep(0.5 - edge, 0.5 + edge, n * 0.7 + S.foam * 0.5);
         // At the hull: foam only where a wave rides up the hull (water above the level the ship floats at), stronger
         // at bow and stern, so it pulses with the waves and breaks up; partly transparent, soft noisy edge. No outline.
         float ride = smoothstep(-0.02, 0.3, S.height - uShipLevel);
         // Patches along the hull that drift and change over time: even a swell crest along the whole side breaks up.
-        float patches = smoothstep(0.38, 0.72, vnoise(vec2(vWorld.z * 0.55 + uTime * 0.35, vWorld.x * 0.4 - uTime * 0.25)));
-        float push = clamp(ride * 0.9 + hullEnd * 0.45, 0.0, 1.0) * smoothstep(0.3, 0.75, n + 0.25 * ride) * patches;
+        float patches = smoothstep(0.38, 0.72, vnoise(vec2(sl.y * 0.55 + uTime * 0.35, sl.x * 0.4 - uTime * 0.25)));
+        // Under way, a bow wave: the water heaps up white at the stem and along the bow, more the faster she sails.
+        float bowWave = smoothstep(2.0, 16.0, uShipSpeed) * smoothstep(6.0, 13.0, sl.y);
+        float push = clamp(ride * 0.9 + hullEnd * 0.45 + bowWave * 0.8, 0.0, 1.0) * smoothstep(0.3, 0.75, n + 0.25 * ride + 0.3 * bowWave) * max(patches, bowWave);
         float reach = 0.12 + 0.55 * push + 0.35 * hullEnd * ride;
         float waterline = push * (1.0 - smoothstep(reach * (0.35 + 0.4 * n), reach + footprint, hullD)) * step(-0.05, hullD);
-        float foam = clamp(max(whitecap, waterline * 0.55), 0.0, 1.0) * (1.0 - smoothstep(600.0, 1500.0, dist));
+        // The wake: churned foam broken up by the same noise (strands, not a painted stripe), over paler aerated water.
+        float wakeFoam = wake * smoothstep(0.45, 0.9, n * 0.95 + wake * 0.2);
+        outgoingLight += uSunlit * wake * 0.05;
+        float foam = clamp(max(max(whitecap, waterline * 0.55), wakeFoam * 0.6), 0.0, 1.0) * (1.0 - smoothstep(600.0, 1500.0, dist));
         vec3 foamColor = vec3(0.86, 0.9, 0.93) * (0.75 + 0.25 * max(S.normal.y, 0.0));
         outgoingLight = mix(outgoingLight + uSunlit * whitecap * 0.25, foamColor, foam * 0.9);
 
@@ -439,6 +458,11 @@ const uniforms = {
   uReflectTint: { value: 0.65 },
   uHazeDistance: { value: 1700 },
   uShipLevel: { value: 0 },
+  uShipPlace: { value: new Vector4(0, 0, 1, 0) },
+  uWake: { value: wake.target.texture },
+  uWakeArea: { value: wake.area },
+  uWakeOn: { value: 0 },
+  uShipSpeed: { value: 0 },
   // Swell (both paths)
   uSwell: { value: new Vector4(SWELL.dirX, SWELL.dirZ, SWELL.k, SWELL.amp) },
   uSwellOmega: { value: SWELL.omega },
@@ -519,6 +543,9 @@ export function Ocean() {
     uniforms.uCenter.value.set(camera.position.x, camera.position.z);
     uniforms.uBand.value = band;
     uniforms.uShipLevel.value = shipPose.elements[13] + DRAFT; // the water level the hull currently floats at
+    uniforms.uShipPlace.value.set(shipPlace.x, shipPlace.z, Math.cos(shipPlace.yaw), Math.sin(shipPlace.yaw));
+    uniforms.uWakeOn.value = wake.on;
+    uniforms.uShipSpeed.value = Math.abs(voyage.speed);
     const sim = oceanSim.current;
     if (sim) {
       // The sea is simulated at 30 Hz (every other frame at 60 fps): slow swells hide the step; it halves the FFT cost.

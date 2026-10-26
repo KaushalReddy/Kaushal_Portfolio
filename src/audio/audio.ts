@@ -13,6 +13,10 @@ const CUES = {
   techAppear: { src: ["/audio/tech-appear.m4a"], volume: 0.22 },
   uiSelect: { src: ["/audio/ui-select.m4a"], volume: 0.18 },
   sailRustle: { src: ["/audio/sail-rustle-loop.m4a"], volume: 0, loop: true },
+  // The voyage (Phase 4): wind and water levels follow the ship's speed; the hull works now and then.
+  windBed: { src: ["/audio/wind-bed.m4a"], volume: 0, loop: true },
+  wakeLoop: { src: ["/audio/wake-loop.m4a"], volume: 0, loop: true },
+  hullCreak: { src: ["/audio/hull-creak.m4a"], volume: 0.22 },
 } satisfies Record<string, { src: string[]; volume: number; loop?: boolean }>;
 
 export type Cue = keyof typeof CUES;
@@ -29,6 +33,9 @@ const BEDS = new Map<Cue, number>([
   ["gullsBed", 0.3],
 ]);
 let ambience = false;
+/** Seconds until the hull may creak again (randomised: never on a rhythm). */
+let nextCreak = 12;
+const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
 function howl(cue: Cue) {
   let h = howls.get(cue);
@@ -86,6 +93,26 @@ export const audio = {
    */
   wheelTurning(volume: number, rate: number) {
     level("wheelTurning", volume, rate);
+  },
+  /**
+   * The voyage's soundscape, every frame with the ship's speed (m/s): wind and the water along the hull rise with it
+   * (silent at rest), the gulls drop back as she gathers way, and the hull creaks now and then when no cinematic
+   * plays (`calm`). Only audible changes are sent on (see level()).
+   */
+  sailing(speed: number, dt: number, calm: boolean) {
+    const s = smooth(speed / 22);
+    level("windBed", 0.42 * s, 1);
+    level("wakeLoop", 0.5 * smooth((speed - 1) / 20), 0.9 + 0.2 * s);
+    if (ambience) {
+      const gulls = howl("gullsBed");
+      const want = (BEDS.get("gullsBed") ?? 0) * (1 - 0.65 * s);
+      if (Math.abs(gulls.volume() - want) > 0.01) gulls.volume(want);
+    }
+    nextCreak -= dt;
+    if (nextCreak <= 0) {
+      nextCreak = 12 + 16 * Math.random();
+      if (calm) this.play("hullCreak");
+    }
   },
   /** The canvas rustle while the sail moves, called every frame with its level (silent when the sail is still). */
   sailRustle(volume: number) {

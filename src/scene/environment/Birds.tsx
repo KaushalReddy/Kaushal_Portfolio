@@ -14,6 +14,7 @@ import {
   SphereGeometry,
   Vector3,
 } from "three";
+import { shipPlace } from "../ship/Ship";
 
 // A few herring gulls wheeling round the ship: soaring circles with bouts of flapping, banked into the turn.
 // Three instanced draw calls in all (bodies, right wings, left wings); standard materials, so WarmUp precompiles them.
@@ -107,10 +108,11 @@ export function Birds() {
     birds.forEach((bird, i) => {
       const radius = bird.radius + 3 * Math.sin(t * 0.13 + bird.phase);
       const angle = bird.phase + (bird.dir * SPEED * t) / bird.radius;
+      // Circling the ship wherever she sails (her place on the route, ship/Ship.tsx).
       p.set(
-        bird.centre.x + radius * Math.cos(angle),
+        shipPlace.x + bird.centre.x + radius * Math.cos(angle),
         bird.height + 2 * Math.sin(t * 0.21 + bird.phase),
-        bird.centre.z + radius * Math.sin(angle),
+        shipPlace.z + bird.centre.z + radius * Math.sin(angle),
       );
       // Heading along the circle; bank into the turn (tan φ = v² / (r g)).
       const heading = Math.atan2(-Math.sin(angle) * bird.dir, Math.cos(angle) * bird.dir);
