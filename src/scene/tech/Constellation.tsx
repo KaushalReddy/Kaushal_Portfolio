@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
   BufferGeometry,
@@ -21,6 +21,7 @@ import {
   SRGBColorSpace,
   Vector3,
   type Camera,
+  type Group,
   type Matrix4,
   type LineSegments,
   type Mesh,
@@ -278,10 +279,6 @@ function gpu() {
   const globes = { wide: globeGeometry(4, 3), tall: globeGeometry(3, 1) };
   return (objects = { material, geometry, lineMaterial, globes });
 }
-/** How far the network drifts aft (m) and up, and how much it shrinks, as the ship sails away (constellation.depart). */
-const DEPART_AFT = 30;
-const DEPART_RISE = 5;
-const DEPART_SHRINK = 0.35;
 /** Hover, selection and dimming, eased in and out by the render loop (reveal comes from GSAP); MY STACK last. */
 const GLOW = [...CONSTELLATION, null].map(() => ({ hover: 0, selected: 0, dim: 0 }));
 const ease = (
@@ -296,7 +293,12 @@ const ease = (
   g.dim += (+d - g.dim) * k;
 };
 
-export function Constellation() {
+/**
+ * The network lives in ship-model space and rides with the hull (`hull`), except while the ship sails away: then it
+ * stays where it hung in the sky as she leaves it astern, fading (owner, 2026-10-29: it used to sail off with her).
+ * Coming home it is anchored to the ship again, so it fades back in round her mast whichever way she lies.
+ */
+export function Constellation({ hull }: { hull: RefObject<Group | null> }) {
   const canvas = useThree((s) => s.size);
   const aspect = visible(canvas).width / visible(canvas).height; // the visible screen's (bleed.ts)
   const count = iconCount(aspect);
@@ -310,6 +312,8 @@ export function Constellation() {
 
   const mesh = useRef<Mesh>(null);
   const globe = useRef<LineSegments>(null);
+  const anchor = useRef<Group>(null);
+  const lastDepart = useRef(0);
 
   // MY STACK is the instance right after the icons shown on this screen.
   useEffect(() => {
@@ -323,8 +327,15 @@ export function Constellation() {
     const { geometry, lineMaterial, material } = gpu();
     material.uniforms.uDisc.value = isTall(size.width / size.height) ? 0.9 : 0.4;
     const reveal = constellation.reveal;
-    // Sailing away: the network drifts aft and up in ship space, shrinks and fades; once gone it stops updating.
+    // Sailing away (depart rising) the anchor holds the pose she left it at; otherwise it follows the hull.
     const depart = constellation.depart;
+    const leaving = depart > 0 && depart >= lastDepart.current;
+    lastDepart.current = depart;
+    const group = anchor.current;
+    if (group && hull.current && !leaving) {
+      group.matrix.copy(hull.current.matrixWorld);
+      group.matrixWorld.copy(group.matrix);
+    }
     const fade = 1 - depart;
     const shown = reveal > 0 && fade > 0;
     geometry.instanceCount = shown ? count + 1 : 0;
@@ -345,7 +356,6 @@ export function Constellation() {
     const path = chosen < 0 ? null : pathToCore(parents, chosen);
     const t = clock.elapsedTime;
     const k = 1 - Math.exp(-Math.min(delta, 0.1) * 10);
-    const group = mesh.current?.parent; // the hull group: icons are in ship-model space
     for (let i = 0; i < count; i++) {
       const r = iconReveal(reveal, i, parents);
       const e = 1 - (1 - r) ** 3;
@@ -354,15 +364,13 @@ export function Constellation() {
       point.x += 0.1 * Math.sin(t * 0.55 + i * 1.9) * e;
       point.y += 0.14 * Math.sin(t * 0.7 + i * 2.3) * e;
       point.z += 0.08 * Math.cos(t * 0.45 + i * 1.3) * e;
-      point.z -= DEPART_AFT * depart;
-      point.y += DEPART_RISE * depart;
       centres.setXYZ(i, point.x, point.y, point.z);
       const g = GLOW[i];
       ease(g, k, constellation.hover === i, chosen === i, path !== null && !path.includes(i));
       states.setXYZW(i, r * fade, g.hover, g.selected, g.dim);
       // A set on-screen size at the icon's resting distance, so sizes stay in one gentle hierarchy on any screen.
       const px = iconPixels(distances[i], size.width, size.height);
-      sizes.setX(i, ((px * 2 * distances[i] * tan) / size.height) * (1 - DEPART_SHRINK * depart));
+      sizes.setX(i, (px * 2 * distances[i] * tan) / size.height);
       // Screen position and size for the DOM buttons and links (written in place: no garbage per frame).
       const s = (constellation.screen[i] ??= { x: 0, y: 0, size: 0, opacity: 0, link: 0 });
       toScreen(point, group?.matrixWorld, camera, canvas, s);
@@ -374,14 +382,13 @@ export function Constellation() {
     // MY STACK fades in first where it rests, with the same slow drift.
     const r = coreReveal(reveal);
     point.copy(slots[count]);
-    point.y += 0.1 * Math.sin(t * 0.5) + DEPART_RISE * depart;
-    point.z -= DEPART_AFT * depart;
+    point.y += 0.1 * Math.sin(t * 0.5);
     centres.setXYZ(count, point.x, point.y, point.z);
     const g = GLOW[CONSTELLATION.length];
     ease(g, k, constellation.coreHover, selected === STACK_ID, false);
     states.setXYZW(count, r * fade, g.hover, g.selected, 0);
     const px = iconPixels(distances[count], size.width, size.height) * 1.15;
-    const metres = ((px * 2 * distances[count] * tan) / size.height) * (1 - DEPART_SHRINK * depart);
+    const metres = (px * 2 * distances[count] * tan) / size.height;
     sizes.setX(count, metres);
     const c = constellation.core;
     toScreen(point, group?.matrixWorld, camera, canvas, c);
@@ -400,7 +407,7 @@ export function Constellation() {
   });
 
   return (
-    <>
+    <group ref={anchor} matrixAutoUpdate={false}>
       <lineSegments
         ref={globe}
         geometry={isTall(aspect) ? gpu().globes.tall : gpu().globes.wide}
@@ -415,6 +422,6 @@ export function Constellation() {
         frustumCulled={false}
         renderOrder={10}
       />
-    </>
+    </group>
   );
 }

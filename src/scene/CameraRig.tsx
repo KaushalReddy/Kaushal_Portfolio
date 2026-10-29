@@ -35,29 +35,44 @@ export const rig = {
  */
 export const FOLLOW_CAMERA = {
   offset: new Vector3(-12, 15, -58),
-  lookAhead: new Vector3(0, 7, 28),
+  // x puts the ship's middle on the camera's centre line, so she is centred on every screen (owner, 2026-10-28: off
+  // to the left on phones, where the narrow view magnifies any offset): 12 × 86 / 58 − 12.
+  lookAhead: new Vector3(5.8, 7, 28),
   fov: 50,
   /** How quickly the view swings after the ship's heading in a bend (1/s): gentle, never a whip. */
   turnRate: 0.9,
+  /**
+   * How quickly the camera keeps up with the ship along her way (1/s): she draws ahead a little as she gathers way and
+   * comes back to it as she slows, so she moves in the frame instead of being pinned to it.
+   */
+  keepUp: 2,
 };
 /** Lift (m) at the middle of the blend into or out of the follow view: the path clears the rigging. */
 const FOLLOW_ARC = 6;
 let followYaw: number | null = null;
 const followPos = new Vector3();
 const followAim = new Vector3();
+/** Where the camera tracks along the ship's way (world x, z), easing after her. */
+const tracked = { x: 0, z: 0 };
 
 /** The follow camera's position and aim for the ship at shipPlace, its heading eased by `dt` (null: snap). */
 function followPose(dt: number | null) {
   const yaw = shipPlace.yaw;
-  if (followYaw === null || dt === null || shipPlace.cut) followYaw = yaw;
-  else
+  if (followYaw === null || dt === null || shipPlace.cut) {
+    followYaw = yaw;
+    tracked.x = shipPlace.x;
+    tracked.z = shipPlace.z;
+  } else {
     followYaw +=
       Math.atan2(Math.sin(yaw - followYaw), Math.cos(yaw - followYaw)) *
       (1 - Math.exp(-FOLLOW_CAMERA.turnRate * dt));
+    tracked.x = MathUtils.damp(tracked.x, shipPlace.x, FOLLOW_CAMERA.keepUp, dt);
+    tracked.z = MathUtils.damp(tracked.z, shipPlace.z, FOLLOW_CAMERA.keepUp, dt);
+  }
   const c = Math.cos(followYaw);
   const s = Math.sin(followYaw);
   const place = (v: Vector3, out: Vector3) =>
-    out.set(shipPlace.x + v.x * c + v.z * s, v.y, shipPlace.z - v.x * s + v.z * c);
+    out.set(tracked.x + v.x * c + v.z * s, v.y, tracked.z - v.x * s + v.z * c);
   place(FOLLOW_CAMERA.offset, followPos);
   place(FOLLOW_CAMERA.lookAhead, followAim);
 }

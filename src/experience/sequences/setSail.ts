@@ -40,7 +40,7 @@ export function setSail(play: (cue: Cue) => void) {
     // The canvas fills past full as the gust hits, then settles; the braces were hauled taut in the reveal.
     .to(sail.belly, { value: 1.14, duration: 0.6, ease: "power2.out" }, 0.25)
     .to(sail.belly, { value: 1, duration: 1.4, ease: "sine.inOut" }, 0.85)
-    .to(constellation, { depart: 1, duration: 3, ease: "power1.in" }, 0.3);
+    .to(constellation, { depart: 1, duration: 1.2, ease: "power2.out" }, 0.1); // mostly gone before the camera moves off
   // Home after a voyage she lies facing back the way she came: she comes about first (travel.ts passage).
   passage(tl, "journey", ANTICIPATION);
   toFollow(tl, 0.5, 4);

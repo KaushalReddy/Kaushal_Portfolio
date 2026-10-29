@@ -401,12 +401,17 @@ function oceanMaterial(fft: boolean, uniforms: Uniforms, fade = false) {
         float reach = 0.12 + 0.55 * push + 0.35 * hullEnd * ride;
         float waterline = push * (1.0 - smoothstep(reach * (0.35 + 0.4 * n), reach + footprint, hullD)) * step(-0.05, hullD);
         // The wake. Lace: ridged noise (thin bright veins between dark cells) drifting slowly, as foam breaks up into a
-        // web of streaks rather than blobs; the finer octave drops out below the pixel footprint.
+        // web of streaks rather than blobs. The domain is warped and each octave rotated, so the veins never line up
+        // with the noise lattice (owner, 2026-10-28: the unwarped lace read as square tiles); the finer octave drops out
+        // below the pixel footprint.
         float lace = 0.0;
         if (inWake) {
           float fine = smoothstep(1.5, 4.0, 1.0 / (4.2 * footprint));
-          float r1 = 1.0 - abs(2.0 * vnoise(vP0 * 1.4 + vec2(3.1, uTime * 0.12)) - 1.0);
-          float r2 = 1.0 - abs(2.0 * vnoise(vP0 * 4.2 - vec2(uTime * 0.2, 1.7)) - 1.0);
+          vec2 w = vP0 * 1.1;
+          w += 1.6 * vec2(vnoise(w * 0.37 + 7.0), vnoise(w * 0.37 - 3.0)) - 0.8;
+          const mat2 TURN = mat2(0.8, -0.6, 0.6, 0.8);
+          float r1 = 1.0 - abs(2.0 * vnoise(TURN * w + vec2(3.1, uTime * 0.12)) - 1.0);
+          float r2 = 1.0 - abs(2.0 * vnoise(TURN * TURN * w * 2.9 - vec2(uTime * 0.2, 1.7)) - 1.0);
           lace = r1 * r1 * mix(0.75, r2, fine);
         }
         // Churn: solid white off the transom, opening astern into lace over paler, aerated (turquoise) water,
