@@ -103,22 +103,22 @@ export function resetVoyage() {
 }
 
 /**
- * Cruising limits of a passage between stations: about 11–20 knots (the ship is ~34 m long), cinematic but with the
- * weight of a sailing ship rather than a speedboat.
+ * Cruising limits of a passage between stations (the ship is ~34 m long): cinematic, quick enough that no station is
+ * more than ~14 s away (owner, 2026-10-28: the trip home took too long).
  */
-export const TRAVEL = { minSeconds: 8, maxSeconds: 22, cruise: 14 };
+export const TRAVEL = { minSeconds: 6, maxSeconds: 14, cruise: 20 };
 
 /**
  * Coming about: a sailed half circle to starboard (radius, metres), entered at the speed already under way and left at
  * `speed` m/s, never quicker than `minSeconds`. It ends 2 × radius off the route, which the passage then closes.
  */
-export const COME_ABOUT = { radius: 24, speed: 8, minSeconds: 7 };
+export const COME_ABOUT = { radius: 20, speed: 12, minSeconds: 4.5 };
 
 /** The half circle from `v0` m/s: its duration and its ease (heading change 0 … 1 over normalised time). */
 export function comeAboutProfile(v0 = 0) {
   const arc = Math.PI * COME_ABOUT.radius;
-  // Mean speed of a Hermite ease is the mean of its end speeds, near enough: pick the duration from it.
-  const duration = Math.max(COME_ABOUT.minSeconds, arc / Math.max(1, (v0 + COME_ABOUT.speed) / 2));
+  // About 5 s from rest: she gathers way into the turn and leaves it at its speed.
+  const duration = Math.max(COME_ABOUT.minSeconds, arc / Math.max(v0, COME_ABOUT.speed));
   return { duration, ease: hermite((v0 * duration) / arc, (COME_ABOUT.speed * duration) / arc) };
 }
 

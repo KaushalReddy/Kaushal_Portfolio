@@ -13,6 +13,8 @@ import { toFollow, veiledCut } from "./setSail";
 // (from whatever speed it has) and sails back bow first, closing back onto the route as it goes. The camera follows from the ship (CameraRig); back at Skills it returns to the mast view.
 
 const DISSOLVE = 1.2;
+/** Seconds before arriving home that the camera starts back to the mast view. */
+const HOMECOMING_LEAD = 2.5;
 
 /** Still where the ship lies at arrival, never having sailed (the constellation and the mast view are its own). */
 const atStart = () => voyage.u === 0 && rig.follow === 0 && constellation.depart === 0;
@@ -23,14 +25,16 @@ export function travel(target: Station) {
   if (target === "skills" && atStart()) return tl.call(() => revealEndPose());
 
   // Leave the constellation behind and take up the follow view (from the helm, the mast or the arrival view).
-  if (constellation.depart < 1) tl.to(constellation, { depart: 1, duration: 2, ease: "power1.in" }, 0);
+  if (constellation.depart < 1) tl.to(constellation, { depart: 1, duration: 1.2, ease: "power2.out" }, 0);
   let at = 0;
   if (rig.follow < 1) {
     toFollow(tl, 0, 3.5);
     at = 0.8; // the camera is on its way before the ship gathers way
   }
 
-  at = passage(tl, target, at);
+  const end = passage(tl, target, at);
+  // Home: the mast view starts coming back as she slows into the station, not after she stops.
+  at = target === "skills" ? Math.max(at, end - HOMECOMING_LEAD) : end;
 
   if (target === "skills") {
     // Home again: the mast view returns (its base pose set first, out of sight under the follow view) and the

@@ -35,6 +35,18 @@ const MAX_BANK = 0.06;
 /** Bow up as she gathers way, down as she slows (rad per m/s²), and its limit. */
 const TRIM = 0.012;
 const MAX_TRIM = 0.025;
+/**
+ * Under sail (scaled by speed, nothing at rest): a steady heel from the wind in the canvas, and the long slow roll and
+ * shorter pitch of a ship driving through a seaway (rad, s). Layered on the buoyancy, so she never sits bolt upright.
+ */
+const UNDER_SAIL = {
+  speeds: [2, 12],
+  heel: 0.03,
+  roll: 0.03,
+  rollPeriod: 7.5,
+  pitch: 0.012,
+  pitchPeriod: 5.3,
+};
 /** How quickly the heading follows the direction she moves in (1/s), and the speed (m/s) below which it holds. */
 const HELM_RATE = 3;
 const STEERAGE = 0.4;
@@ -169,18 +181,26 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
     g.position.z = shipPlace.z;
     g.rotation.y = shipPlace.yaw; // rotation order YXZ: pitch and roll stay the ship's own at any heading
     g.position.y = MathUtils.damp(g.position.y, pose.y, INERTIA, step);
-    g.rotation.x = MathUtils.damp(g.rotation.x, pose.pitch + trim, INERTIA, step);
-    g.rotation.z = MathUtils.damp(g.rotation.z, pose.roll + bank, INERTIA, step);
+    const t = clock.elapsedTime;
+    const way = MathUtils.smoothstep(voyage.ground, UNDER_SAIL.speeds[0], UNDER_SAIL.speeds[1]);
+    const sway = (amp: number, period: number, phase = 0) =>
+      amp * Math.sin((2 * Math.PI * t) / period + phase);
+    const pitch = pose.pitch + trim + way * sway(UNDER_SAIL.pitch, UNDER_SAIL.pitchPeriod, 1);
+    const roll = pose.roll + bank + way * (UNDER_SAIL.heel + sway(UNDER_SAIL.roll, UNDER_SAIL.rollPeriod));
+    g.rotation.x = MathUtils.damp(g.rotation.x, pitch, INERTIA, step);
+    g.rotation.z = MathUtils.damp(g.rotation.z, roll, INERTIA, step);
     g.updateMatrix();
     shipPose.copy(g.matrix);
   });
 
   return (
-    <group ref={hull} position-y={-DRAFT} rotation-order="YXZ">
-      <primitive object={scene} />
+    <>
+      <group ref={hull} position-y={-DRAFT} rotation-order="YXZ">
+        <primitive object={scene} />
 
-      <Helm wheelRef={wheelRef} />
-      <Constellation />
-    </group>
+        <Helm wheelRef={wheelRef} />
+      </group>
+      <Constellation hull={hull} />
+    </>
   );
 }
