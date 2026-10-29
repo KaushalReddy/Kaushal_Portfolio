@@ -1,6 +1,9 @@
 import { expect, test } from "vitest";
+import { journey } from "@/content/journey";
 import {
+  MILESTONES,
   ROUTE_LENGTH,
+  STANDOFF,
   STATION_U,
   TRAVEL,
   comeAboutProfile,
@@ -97,4 +100,13 @@ test("coming about eases from the speed under way to its own speed, never backwa
     expect(duration).toBeGreaterThan(0);
   }
   expect(hermite(0, 1)(0.5)).toBeCloseTo(0.375, 9);
+});
+
+test("every journey entry has a marker, in content order along the journey stretch, a few ship lengths apart", () => {
+  expect(MILESTONES.map((m) => m.id)).toEqual(journey.map((e) => e.id));
+  expect(MILESTONES[0].u).toBeCloseTo(STATION_U.journey, 9);
+  for (let i = 1; i < MILESTONES.length; i++) {
+    expect((MILESTONES[i].u - MILESTONES[i - 1].u) * ROUTE_LENGTH).toBeGreaterThan(2 * STANDOFF);
+  }
+  expect(MILESTONES.at(-1)!.u).toBeLessThan(STATION_U.projects);
 });

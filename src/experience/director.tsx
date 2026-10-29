@@ -116,8 +116,8 @@ export function startDirector(getWheel: () => Object3D | null) {
       // only at the skills station).
       if (prev.name === "intro" || prev.name === "sailReveal") revealEndPose({ camera: false, icons: false });
       // From wherever the ship is, even mid-passage (a new destination replaces the old one without a stop).
-      const target = state.target;
-      start("travelling", () => (reducedMotion() ? travelCut(target) : travel(target)));
+      const { target, milestone } = state;
+      start("travelling", () => (reducedMotion() ? travelCut(target, milestone) : travel(target, milestone)));
     }
     // Later phases: dock, contact.
   };

@@ -39,6 +39,16 @@ test("Set Sail starts the voyage; the menu sails between stations, the latest ch
   await expect(page.getByRole("button", { name: "React", exact: true })).toHaveCount(0);
   await expect(state(page)).toHaveAttribute("data-exp-state", "voyage", PASSAGE);
 
+  // Phase 5: she lies at the first milestone with its panel open; Next (or →) sails on to the next one.
+  await expect(page.getByRole("region", { name: /Started B\.Tech/ })).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(state(page)).toHaveAttribute("data-exp-state", "travelling");
+  await expect(page.getByRole("region", { name: "Hack-Attack" })).toBeVisible(PASSAGE);
+  await expect(page.getByText(/^2 \/ \d+$/)).toBeVisible();
+  await page.keyboard.press("Escape"); // the details close; Previous / Next stay
+  await expect(page.getByRole("region", { name: "Hack-Attack" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Previous:/ })).toBeVisible();
+
   // To the projects, then change course mid-passage to the contact horizon: it ends where it was last sent.
   await navigate(page, "Projects");
   await expect(state(page)).toHaveAttribute("data-exp-state", "travelling");

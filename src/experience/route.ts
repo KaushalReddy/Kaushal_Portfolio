@@ -1,4 +1,5 @@
 import { CatmullRomCurve3, MathUtils, Vector3 } from "three";
+import { journey } from "@/content/journey";
 import type { Station } from "./machine";
 
 // The voyage (docs/PLAN.md Phase 4): one smooth route over the open sea, from where the ship lies at arrival (the
@@ -11,15 +12,22 @@ const WAYPOINTS: readonly [number, number][] = [
   [0, 0], // skills: where the ship lies at arrival, the tech constellation round its mast
   [0, 70],
   [-30, 170],
-  [-95, 265], // journey (Phase 5 adds the learning milestones here)
-  [-130, 380],
-  [-95, 500], // projects (Phase 6 adds the ports here)
-  [-10, 600],
-  [70, 720], // contact (Phase 6 adds the horizon here)
+  [-95, 265], // journey: the learning milestones are spread from here …
+  [-150, 360],
+  [-170, 470],
+  [-140, 580],
+  [-80, 680],
+  [-40, 790], // … to here (JOURNEY_END)
+  [-60, 900],
+  [-20, 1010], // projects (Phase 6 adds the ports here)
+  [60, 1110],
+  [140, 1220], // contact (Phase 6 adds the horizon here)
 ];
 
 /** Each station's waypoint (an index into WAYPOINTS). Later phases add stations here, not to the sailing engine. */
-const STATION_WAYPOINT: Record<Station, number> = { skills: 0, journey: 3, projects: 5, contact: 7 };
+const STATION_WAYPOINT: Record<Station, number> = { skills: 0, journey: 3, projects: 10, contact: 12 };
+/** The last waypoint of the journey stretch: its milestones are spaced evenly from the journey station to here. */
+const JOURNEY_END = 8;
 
 const curve = new CatmullRomCurve3(
   WAYPOINTS.map(([x, z]) => new Vector3(x, 0, z)),
@@ -57,13 +65,41 @@ function tAt(u: number) {
   return (lo + (target - lengths[lo]) / span) / SAMPLES;
 }
 
+/** Progress u at a waypoint (the curve passes through each waypoint at an even parameter step). */
+const waypointU = (i: number) => lengths[Math.round((i / (WAYPOINTS.length - 1)) * SAMPLES)] / ROUTE_LENGTH;
+
 /** Each station's progress u along the route. */
 export const STATION_U = Object.fromEntries(
-  (Object.keys(STATION_WAYPOINT) as Station[]).map((s) => [
-    s,
-    lengths[Math.round((STATION_WAYPOINT[s] / (WAYPOINTS.length - 1)) * SAMPLES)] / ROUTE_LENGTH,
-  ]),
+  (Object.keys(STATION_WAYPOINT) as Station[]).map((s) => [s, waypointU(STATION_WAYPOINT[s])]),
 ) as Record<Station, number>;
+
+/**
+ * The learning journey's markers, in content order (content/journey.ts), spaced evenly along the journey stretch:
+ * adding an entry adds a marker and a stop, with no code change. `u` is the marker's place on the route.
+ */
+export const MILESTONES = journey.map((entry, i, all) => ({
+  id: entry.id,
+  kind: entry.kind,
+  u:
+    STATION_U.journey +
+    (all.length > 1 ? i / (all.length - 1) : 0) * (waypointU(JOURNEY_END) - STATION_U.journey),
+}));
+export type MilestoneId = (typeof journey)[number]["id"];
+
+/** Metres short of a marker that the ship stops, so it lies ahead of her bow and in the follow view. */
+export const STANDOFF = 32;
+/** Metres to port of the route (facing +u) that the markers float, clear of the ship's track and wake. */
+export const MARKER_SIDE = 24;
+
+/**
+ * Where the ship stops for milestone `id` (the first when none), coming from `fromU`: just short of its marker, in her
+ * direction of travel.
+ */
+export function milestoneStop(id: string | undefined, fromU: number) {
+  const m = MILESTONES.find((x) => x.id === id) ?? MILESTONES[0];
+  const dir = m.u >= fromU ? 1 : -1;
+  return m.u - (dir * STANDOFF) / ROUTE_LENGTH;
+}
 
 const tangent = new Vector3();
 const point = new Vector3();
@@ -144,4 +180,9 @@ export function hermite(m0: number, m1 = 0) {
     const s = MathUtils.clamp(x, 0, 1);
     return (3 - 2 * s) * s * s + a * s * (1 - s) * (1 - s) - b * s * s * (1 - s);
   };
+}
+
+/** The milestone the ship lies at or nearest to (by its marker): where Next / Previous count from. */
+export function nearestMilestone(u: number) {
+  return MILESTONES.reduce((best, m) => (Math.abs(m.u - u) < Math.abs(best.u - u) ? m : best), MILESTONES[0]);
 }

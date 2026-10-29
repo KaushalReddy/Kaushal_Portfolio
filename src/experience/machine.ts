@@ -1,4 +1,6 @@
-// Pure experience state machine: no runtime imports, unit-tested with Vitest.
+// Pure experience state machine: no runtime imports (content data only), unit-tested with Vitest.
+
+import { journey } from "@/content/journey";
 
 export type Station = "skills" | "journey" | "projects" | "contact";
 
@@ -17,7 +19,7 @@ export type ExpState =
   | { name: "port"; projectId?: string }
   | { name: "contactApproach" }
   | { name: "contact" }
-  | { name: "travelling"; target: Station };
+  | { name: "travelling"; target: Station; milestone?: string };
 
 export type ExpEvent =
   | { type: "LOADED" }
@@ -32,7 +34,7 @@ export type ExpEvent =
   | { type: "CLOSE" }
   | { type: "SET_SAIL" }
   | { type: "NEXT" }
-  | { type: "NAVIGATE"; target: Station }
+  | { type: "NAVIGATE"; target: Station; milestone?: string }
   | { type: "RESTART" };
 
 export const initialState: ExpState = { name: "loading" };
@@ -41,14 +43,14 @@ export const initialState: ExpState = { name: "loading" };
 const SEQUENCE_NEXT: Partial<Record<ExpState["name"], ExpState>> = {
   enteringHelm: { name: "intro" },
   sailReveal: { name: "techExplore" },
-  departing: { name: "voyage" },
+  departing: { name: "voyage", milestone: journey[0]?.id }, // Set Sail lands at the first milestone, its panel open
   docking: { name: "port" },
   contactApproach: { name: "contact" },
 };
 
 const STATION_STATE: Record<Station, ExpState> = {
   skills: { name: "techExplore" },
-  journey: { name: "voyage" },
+  journey: { name: "voyage", milestone: journey[0]?.id },
   projects: { name: "port" },
   contact: { name: "contact" },
 };
@@ -71,7 +73,12 @@ export function transition(state: ExpState, event: ExpEvent): ExpState {
   if (event.type === "FAILED")
     return state.name === "fallback" || state.name === "error" ? state : { name: "error" };
   if (event.type === "NAVIGATE") {
-    return NAVIGABLE.has(state.name) ? { name: "travelling", target: event.target } : state;
+    if (!NAVIGABLE.has(state.name)) return state;
+    // A milestone is a stop on the journey (Next / Previous); anywhere else it is ignored.
+    const milestone = event.target === "journey" ? event.milestone : undefined;
+    return milestone
+      ? { name: "travelling", target: "journey", milestone }
+      : { name: "travelling", target: event.target };
   }
   if (event.type === "RESTART") {
     return state.name === "loading" || state.name === "error" || state.name === "fallback"
@@ -81,7 +88,8 @@ export function transition(state: ExpState, event: ExpEvent): ExpState {
   if (event.type === "SEQ_DONE") {
     // A late completion from a sequence the user already left (stale runIds are filtered by the director).
     if (event.seq !== state.name) return state;
-    if (state.name === "travelling") return STATION_STATE[state.target];
+    if (state.name === "travelling")
+      return state.milestone ? { name: "voyage", milestone: state.milestone } : STATION_STATE[state.target];
     return SEQUENCE_NEXT[state.name] ?? state;
   }
 

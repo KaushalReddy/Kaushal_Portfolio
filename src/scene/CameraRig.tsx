@@ -2,6 +2,7 @@
 
 import { useFrame } from "@react-three/fiber";
 import { MathUtils, Matrix4, Vector3, type PerspectiveCamera } from "three";
+import { voyage } from "@/experience/route";
 import { ARRIVAL_CAMERA } from "@/experience/sequences/cameras";
 import { bleed, visible } from "./bleed";
 import { fromPivot, orbit, orbitAim, orbitAround } from "./controls";
@@ -54,6 +55,9 @@ const followPos = new Vector3();
 const followAim = new Vector3();
 /** Where the camera tracks along the ship's way (world x, z), easing after her. */
 const tracked = { x: 0, z: 0 };
+/** Which quarter the camera keeps to: 1 starboard, −1 port (eased). */
+let followSide = 1;
+const sided = new Vector3();
 
 /** The follow camera's position and aim for the ship at shipPlace, its heading eased by `dt` (null: snap). */
 function followPose(dt: number | null) {
@@ -73,8 +77,13 @@ function followPose(dt: number | null) {
   const s = Math.sin(followYaw);
   const place = (v: Vector3, out: Vector3) =>
     out.set(tracked.x + v.x * c + v.z * s, v.y, tracked.z - v.x * s + v.z * c);
-  place(FOLLOW_CAMERA.offset, followPos);
-  place(FOLLOW_CAMERA.lookAhead, followAim);
+  // The camera keeps to the side away from the journey's markers (they float to port of the route): her starboard
+  // quarter sailing out, her port quarter sailing back, swinging across as she comes about.
+  const side =
+    dt === null || shipPlace.cut ? voyage.facing : MathUtils.damp(followSide, voyage.facing, 0.8, dt);
+  followSide = side;
+  place(sided.copy(FOLLOW_CAMERA.offset).setX(FOLLOW_CAMERA.offset.x * side), followPos);
+  place(sided.copy(FOLLOW_CAMERA.lookAhead).setX(FOLLOW_CAMERA.lookAhead.x * side), followAim);
 }
 
 /** Back to the arrival: the follow view off and its heading forgotten. */

@@ -3,7 +3,15 @@ import { rig } from "@/scene/CameraRig";
 import { dissolve } from "@/scene/ship/dissolve";
 import { constellation } from "@/scene/tech/icons";
 import type { Station } from "../machine";
-import { COME_ABOUT, ROUTE_LENGTH, STATION_U, comeAboutProfile, travelProfile, voyage } from "../route";
+import {
+  COME_ABOUT,
+  ROUTE_LENGTH,
+  STATION_U,
+  comeAboutProfile,
+  milestoneStop,
+  travelProfile,
+  voyage,
+} from "../route";
 import { placeRevealCamera, revealEndPose } from "./sailReveal";
 import { toFollow, veiledCut } from "./setSail";
 
@@ -19,7 +27,12 @@ const HOMECOMING_LEAD = 2.5;
 /** Still where the ship lies at arrival, never having sailed (the constellation and the mast view are its own). */
 const atStart = () => voyage.u === 0 && rig.follow === 0 && constellation.depart === 0;
 
-export function travel(target: Station) {
+/** Where a passage to `target` ends from where the ship is now; the journey station is its first milestone's stop. */
+export function destinationU(target: Station, milestone?: string) {
+  return target === "journey" ? milestoneStop(milestone, voyage.u) : STATION_U[target];
+}
+
+export function travel(target: Station, milestone?: string) {
   const tl = gsap.timeline();
   // Skills before ever sailing: framed from the mast at once, as before Phase 4.
   if (target === "skills" && atStart()) return tl.call(() => revealEndPose());
@@ -32,7 +45,7 @@ export function travel(target: Station) {
     at = 0.8; // the camera is on its way before the ship gathers way
   }
 
-  const end = passage(tl, target, at);
+  const end = passage(tl, destinationU(target, milestone), at);
   // Home: the mast view starts coming back as she slows into the station, not after she stops.
   at = target === "skills" ? Math.max(at, end - HOMECOMING_LEAD) : end;
 
@@ -63,12 +76,11 @@ export function travel(target: Station) {
 }
 
 /**
- * Adds the ship's passage to `target` to `tl` at `at`, from wherever she is and whichever way she faces; returns when
+ * Adds the ship's passage to route progress `toU` to `tl` at `at`, from wherever she is and whichever way she faces; returns when
  * it ends. Facing away from the destination, she first comes about: a half circle to starboard, so her heading (which
  * follows her motion) swings round as she sails it. Each passage also closes any offset left beside the route.
  */
-export function passage(tl: gsap.core.Timeline, target: Station, at: number) {
-  const toU = STATION_U[target];
+export function passage(tl: gsap.core.Timeline, toU: number, at: number) {
   const dir = Math.sign(toU - voyage.u);
   if (dir === 0) return at;
   const facing = voyage.facing;
@@ -105,9 +117,9 @@ export function passage(tl: gsap.core.Timeline, target: Station, at: number) {
 }
 
 /** Reduced motion: a short veiled cut to the destination. */
-export function travelCut(target: Station) {
+export function travelCut(target: Station, milestone?: string) {
   return veiledCut(() => {
-    voyage.u = STATION_U[target];
+    voyage.u = destinationU(target, milestone);
     voyage.side = 0;
     voyage.facing = 1;
     dissolve.value = 0;

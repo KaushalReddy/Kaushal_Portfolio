@@ -6,7 +6,7 @@ import { rig } from "@/scene/CameraRig";
 import { constellation } from "@/scene/tech/icons";
 import { skipSequence, startDirector } from "./director";
 import { initialState, type ExpEvent } from "./machine";
-import { STATION_U, voyage } from "./route";
+import { MILESTONES, ROUTE_LENGTH, STANDOFF, STATION_U, voyage } from "./route";
 import { useExp } from "./store";
 
 vi.mock("@/audio/audio", () => ({
@@ -25,6 +25,10 @@ const state = () => useExp.getState().state.name;
 const seqDone = () => dispatched.filter((e) => e.type === "SEQ_DONE");
 /** The running sequence (the newest top-level timeline). */
 const timeline = () => gsap.globalTimeline.getChildren(false, false, true).at(-1) as gsap.core.Timeline;
+
+/** At the journey station: lying just short of its first marker, on whichever side she came from. */
+const expectAtJourney = () =>
+  expect(Math.abs(voyage.u - STATION_U.journey) * ROUTE_LENGTH).toBeCloseTo(STANDOFF, 2);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -55,7 +59,7 @@ test("Set Sail starts the departure once; it ends at the first station in the fo
   run.progress(1);
   expect(state()).toBe("voyage");
   expect(seqDone()).toHaveLength(1);
-  expect(voyage.u).toBeCloseTo(STATION_U.journey, 5);
+  expectAtJourney();
   expect(rig.follow).toBe(1);
   expect(constellation.depart).toBe(1);
   expect(vi.mocked(audio.play).mock.calls.map(([c]) => c)).toEqual(["ropeTension", "windGust"]);
@@ -82,7 +86,7 @@ test("skip lands the departure's end with no cues it had not reached, and one co
   expect(state()).toBe("voyage");
   expect(seqDone()).toHaveLength(1);
   expect(audio.play).not.toHaveBeenCalled();
-  expect(voyage.u).toBeCloseTo(STATION_U.journey, 5);
+  expectAtJourney();
 });
 
 test("a new destination mid-departure carries on from where the ship is: no jump, one completion", () => {
@@ -117,7 +121,7 @@ test("changing course mid-passage: the latest destination wins; sailing back, th
   expect(voyage.facing).toBe(1);
   tl.progress(1);
   expect(state()).toBe("voyage");
-  expect(voyage.u).toBeCloseTo(STATION_U.journey, 5);
+  expectAtJourney();
   expect(voyage.side).toBeCloseTo(0, 5); // back on the route
   expect(voyage.facing).toBe(-1);
 });
@@ -140,7 +144,7 @@ test("Set Sail again after sailing home comes about first, so she never sails st
   tl.progress(1);
   expect(state()).toBe("voyage");
   expect(voyage.facing).toBe(1);
-  expect(voyage.u).toBeCloseTo(STATION_U.journey, 5);
+  expectAtJourney();
   expect(voyage.side).toBeCloseTo(0, 5);
 });
 
@@ -193,4 +197,20 @@ test("restart mid-passage: back at the arrival, the ship where she lay, the foll
   const before = seqDone().length;
   old.progress(1); // a late completion of the killed run
   expect(seqDone()).toHaveLength(before);
+});
+
+test("Next and Previous sail between milestones: she stops short of each marker, bow towards it, its panel open", () => {
+  send({ type: "SET_SAIL" });
+  skipSequence();
+  expect(useExp.getState().state).toEqual({ name: "voyage", milestone: MILESTONES[0].id });
+  send({ type: "NAVIGATE", target: "journey", milestone: MILESTONES[1].id });
+  skipSequence();
+  expect(useExp.getState().state).toEqual({ name: "voyage", milestone: MILESTONES[1].id });
+  expect((MILESTONES[1].u - voyage.u) * ROUTE_LENGTH).toBeCloseTo(STANDOFF, 2); // marker ahead
+  expect(voyage.facing).toBe(1);
+  send({ type: "NAVIGATE", target: "journey", milestone: MILESTONES[0].id }); // Previous: she comes about
+  skipSequence();
+  expect(useExp.getState().state).toEqual({ name: "voyage", milestone: MILESTONES[0].id });
+  expect((voyage.u - MILESTONES[0].u) * ROUTE_LENGTH).toBeCloseTo(STANDOFF, 2); // marker ahead, sailing back
+  expect(voyage.facing).toBe(-1);
 });

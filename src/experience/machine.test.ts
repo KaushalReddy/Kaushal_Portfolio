@@ -1,3 +1,4 @@
+import { journey } from "@/content/journey";
 import { expect, test } from "vitest";
 import { initialState, transition, type ExpEvent, type ExpState } from "./machine";
 
@@ -101,6 +102,24 @@ test("the glide rests in intro, where navigation works again (it is ignored mid-
   });
 });
 
+test("Next / Previous sail to a milestone and open it on arrival; a milestone elsewhere than the journey is ignored", () => {
+  const at = { name: "voyage", milestone: journey[0].id } as const;
+  const next = transition(at, { type: "NAVIGATE", target: "journey", milestone: journey[1].id });
+  expect(next).toEqual({ name: "travelling", target: "journey", milestone: journey[1].id });
+  expect(transition(next, { type: "SEQ_DONE", seq: "travelling", runId: 1 })).toEqual({
+    name: "voyage",
+    milestone: journey[1].id,
+  });
+  expect(transition(at, { type: "NAVIGATE", target: "projects", milestone: journey[1].id })).toEqual({
+    name: "travelling",
+    target: "projects",
+  });
+  // Set Sail lands at the first milestone.
+  expect(transition({ name: "departing" }, { type: "SEQ_DONE", seq: "departing", runId: 1 })).toEqual(at);
+  // Closing the panel keeps the ship where she is.
+  expect(transition(at, { type: "CLOSE" })).toEqual({ name: "voyage" });
+});
+
 test("a new destination is accepted mid-departure (Phase 4), and the arrival at a station follows the target", () => {
   const departing = transition({ name: "techExplore" }, { type: "SET_SAIL" });
   expect(departing).toEqual({ name: "departing" });
@@ -110,7 +129,11 @@ test("a new destination is accepted mid-departure (Phase 4), and the arrival at 
   const retarget = transition(travelling, { type: "NAVIGATE", target: "journey" });
   expect(retarget).toEqual({ name: "travelling", target: "journey" });
   expect(retarget).not.toBe(travelling);
-  expect(transition(retarget, { type: "SEQ_DONE", seq: "travelling", runId: 1 })).toEqual({ name: "voyage" });
+  // The journey station opens at its first milestone.
+  expect(transition(retarget, { type: "SEQ_DONE", seq: "travelling", runId: 1 })).toEqual({
+    name: "voyage",
+    milestone: journey[0].id,
+  });
   // Set Sail is ignored once under way.
   expect(transition(departing, { type: "SET_SAIL" })).toBe(departing);
 });

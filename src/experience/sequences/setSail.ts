@@ -4,9 +4,9 @@ import { FOLLOW_CAMERA, rig } from "@/scene/CameraRig";
 import { dissolve } from "@/scene/ship/dissolve";
 import { sail } from "@/scene/ship/sail";
 import { constellation } from "@/scene/tech/icons";
-import { STATION_U, voyage } from "../route";
+import { voyage } from "../route";
 import { revealUi } from "./sailReveal";
-import { passage } from "./travel";
+import { destinationU, passage } from "./travel";
 
 // The departure (docs/PLAN.md Phase 4): the wind catches the sail, the ship gathers way along the route to the first
 // station, the camera blends from the mast view into the follow view and the tech constellation falls away behind.
@@ -42,7 +42,7 @@ export function setSail(play: (cue: Cue) => void) {
     .to(sail.belly, { value: 1, duration: 1.4, ease: "sine.inOut" }, 0.85)
     .to(constellation, { depart: 1, duration: 1.2, ease: "power2.out" }, 0.1); // mostly gone before the camera moves off
   // Home after a voyage she lies facing back the way she came: she comes about first (travel.ts passage).
-  passage(tl, "journey", ANTICIPATION);
+  passage(tl, destinationU("journey"), ANTICIPATION); // to the first milestone
   toFollow(tl, 0.5, 4);
   return tl;
 }
@@ -50,7 +50,7 @@ export function setSail(play: (cue: Cue) => void) {
 /** Reduced motion: a short veiled cut to the ship lying at the first station, seen from the follow view. */
 export function setSailCut(play: (cue: Cue) => void) {
   return veiledCut(() => {
-    voyage.u = STATION_U.journey;
+    voyage.u = destinationU("journey");
     voyage.side = 0;
     voyage.facing = 1;
     rig.follow = 1;
