@@ -396,7 +396,7 @@ function oceanMaterial(fft: boolean, uniforms: Uniforms, fade = false) {
         // Patches along the hull that drift and change over time: even a swell crest along the whole side breaks up.
         float patches = smoothstep(0.38, 0.72, vnoise(vec2(sl.y * 0.55 + uTime * 0.35, sl.x * 0.4 - uTime * 0.25)));
         // Under way, a bow wave: the water heaps up white at the stem and along the bow, more the faster she sails.
-        float bowWave = smoothstep(2.0, 16.0, uShipSpeed) * smoothstep(6.0, 13.0, sl.y);
+        float bowWave = smoothstep(1.0, 7.0, uShipSpeed) * smoothstep(6.0, 13.0, sl.y);
         float push = clamp(ride * 0.9 + hullEnd * 0.45 + bowWave * 0.8, 0.0, 1.0) * smoothstep(0.3, 0.75, n + 0.25 * ride + 0.3 * bowWave) * max(patches, bowWave);
         float reach = 0.12 + 0.55 * push + 0.35 * hullEnd * ride;
         float waterline = push * (1.0 - smoothstep(reach * (0.35 + 0.4 * n), reach + footprint, hullD)) * step(-0.05, hullD);

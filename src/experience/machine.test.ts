@@ -59,10 +59,33 @@ test("navigation cannot interrupt a cinematic but replaces an in-flight travel t
   const helm = run([{ type: "LOADED" }, { type: "BEGIN_VOYAGE" }]);
   expect(transition(helm, { type: "NAVIGATE", target: "projects" })).toBe(helm);
 
-  const travelling = run([{ type: "LOADED" }, { type: "NAVIGATE", target: "projects" }]);
+  const travelling = run([{ type: "LOADED" }, { type: "NAVIGATE", target: "journey" }]);
   const retargeted = transition(travelling, { type: "NAVIGATE", target: "contact" });
   expect(retargeted).toEqual({ name: "travelling", target: "contact" });
   expect(transition(retargeted, done("travelling"))).toEqual({ name: "contact" });
+});
+
+test("Projects: one aerial reveal from anywhere (never a passage), then a stationary selector where previews never sail", () => {
+  for (const from of [
+    { name: "voyage", milestone: journey.at(-1)!.id },
+    { name: "techExplore" },
+    { name: "travelling", target: "contact" },
+  ] as const) {
+    expect(transition(from, { type: "NAVIGATE", target: "projects" })).toEqual({ name: "projectsReveal" });
+  }
+  const reveal = { name: "projectsReveal" } as const;
+  expect(transition(reveal, { type: "NAVIGATE", target: "projects" })).toBe(reveal); // runs once
+  const select = transition(reveal, { type: "SEQ_DONE", seq: "projectsReveal", runId: 1 });
+  expect(select).toEqual({ name: "projectSelect" });
+  expect(transition(select, { type: "NAVIGATE", target: "projects" })).toBe(select);
+  const preview = transition(select, { type: "SELECT", id: "apex-f1" });
+  expect(preview).toEqual({ name: "projectSelect", preview: "apex-f1" });
+  for (const e of [{ type: "NEXT" }, { type: "SET_SAIL" }, { type: "SKIP" }] as const)
+    expect(transition(preview, e)).toBe(preview);
+  expect(transition(select, { type: "NAVIGATE", target: "journey" })).toEqual({
+    name: "travelling",
+    target: "journey",
+  });
 });
 
 test("selection and close inside exploration states", () => {
@@ -102,29 +125,22 @@ test("the glide rests in intro, where navigation works again (it is ignored mid-
   });
 });
 
-test("Next / Previous sail to a milestone and open it on arrival; a milestone elsewhere than the journey is ignored", () => {
-  const at = { name: "voyage", milestone: journey[0].id } as const;
-  const next = transition(at, { type: "NAVIGATE", target: "journey", milestone: journey[1].id });
-  expect(next).toEqual({ name: "travelling", target: "journey", milestone: journey[1].id });
-  expect(transition(next, { type: "SEQ_DONE", seq: "travelling", runId: 1 })).toEqual({
+test("the journey plays its achievements: Set Sail and the menu land on the first; Previous / Next select another", () => {
+  const first = { name: "voyage", milestone: journey[0].id } as const;
+  expect(transition({ name: "departing" }, { type: "SEQ_DONE", seq: "departing", runId: 1 })).toEqual(first);
+  const sailing = transition(first, { type: "NAVIGATE", target: "journey" });
+  expect(transition(sailing, { type: "SEQ_DONE", seq: "travelling", runId: 1 })).toEqual(first);
+  expect(transition(first, { type: "SELECT", id: journey[1].id })).toEqual({
     name: "voyage",
     milestone: journey[1].id,
   });
-  expect(transition(at, { type: "NAVIGATE", target: "projects", milestone: journey[1].id })).toEqual({
-    name: "travelling",
-    target: "projects",
-  });
-  // Set Sail lands at the first milestone.
-  expect(transition({ name: "departing" }, { type: "SEQ_DONE", seq: "departing", runId: 1 })).toEqual(at);
-  // Closing the panel keeps the ship where she is.
-  expect(transition(at, { type: "CLOSE" })).toEqual({ name: "voyage" });
 });
 
 test("a new destination is accepted mid-departure (Phase 4), and the arrival at a station follows the target", () => {
   const departing = transition({ name: "techExplore" }, { type: "SET_SAIL" });
   expect(departing).toEqual({ name: "departing" });
-  const travelling = transition(departing, { type: "NAVIGATE", target: "projects" });
-  expect(travelling).toEqual({ name: "travelling", target: "projects" });
+  const travelling = transition(departing, { type: "NAVIGATE", target: "contact" });
+  expect(travelling).toEqual({ name: "travelling", target: "contact" });
   // Retargeting mid-passage gives a new state object (the director starts afresh from where the ship is).
   const retarget = transition(travelling, { type: "NAVIGATE", target: "journey" });
   expect(retarget).toEqual({ name: "travelling", target: "journey" });

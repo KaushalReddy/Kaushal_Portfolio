@@ -1,5 +1,6 @@
 "use client";
 
+import { journey } from "@/content/journey";
 import { useEffect, type RefObject } from "react";
 import gsap from "gsap";
 import type { Object3D } from "three";
@@ -11,6 +12,8 @@ import { reducedMotion } from "@/lib/motion";
 import { enteringHelm, resetToArrival } from "./sequences/enteringHelm";
 import { resetVoyage } from "./route";
 import { resetReveal, revealEndPose, sailReveal, sailRevealCut } from "./sequences/sailReveal";
+import { journeyShot, journeyShotStill, reel, SHOT_SECONDS } from "./sequences/journey";
+import { projectsReveal, projectsRevealCut } from "./sequences/projects";
 import { setSail, setSailCut } from "./sequences/setSail";
 import { travel, travelCut } from "./sequences/travel";
 import { resetFollow } from "@/scene/CameraRig";
@@ -90,6 +93,21 @@ export function unfurlSail() {
   commitReveal();
 }
 
+/** The journey's film moves on to the next achievement (none after the last: she coasts to a stop on its shot). */
+function advanceJourney() {
+  const { state, dispatch } = useExp.getState();
+  if (state.name !== "voyage") return;
+  const next = journey[journey.findIndex((e) => e.id === state.milestone) + 1];
+  if (next) dispatch({ type: "SELECT", id: next.id });
+}
+
+/** Pause / play the journey's film (ui/JourneyReel). Playing again after a finished shot moves straight on. */
+export function setJourneyPaused(paused: boolean) {
+  reel.paused = paused;
+  const run = active;
+  if (!paused && run?.seq === "voyage" && (run.done || run.tl.time() >= SHOT_SECONDS)) advanceJourney();
+}
+
 /** The only bridge between experience state and GSAP. Returns the cleanup; exported for tests. */
 export function startDirector(getWheel: () => Object3D | null) {
   const onEnter = (state: ExpState, prev: ExpState) => {
@@ -116,9 +134,21 @@ export function startDirector(getWheel: () => Object3D | null) {
       // only at the skills station).
       if (prev.name === "intro" || prev.name === "sailReveal") revealEndPose({ camera: false, icons: false });
       // From wherever the ship is, even mid-passage (a new destination replaces the old one without a stop).
-      const { target, milestone } = state;
-      start("travelling", () => (reducedMotion() ? travelCut(target, milestone) : travel(target, milestone)));
+      const target = state.target;
+      start("travelling", () => (reducedMotion() ? travelCut(target) : travel(target)));
     }
+    // The journey's film: one shot per achievement (with reduced motion, still and stepped by hand).
+    if (state.name === "voyage" && state.milestone) {
+      const index = journey.findIndex((e) => e.id === state.milestone);
+      const last = index === journey.length - 1;
+      start("voyage", () =>
+        reducedMotion() ? journeyShotStill(index) : journeyShot(index, advanceJourney, last),
+      );
+    }
+    // On to the projects: she sails off as the camera rises to an aerial view; projectSelect then plays nothing, so
+    // nothing moves her there (the run above was cancelled on entering it).
+    if (state.name === "projectsReveal")
+      start("projectsReveal", () => (reducedMotion() ? projectsRevealCut() : projectsReveal()));
     // Later phases: dock, contact.
   };
   // Any new state object ends the current run (RESTART, NAVIGATE retargets, SEQ_DONE) before the next one starts.

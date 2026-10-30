@@ -18,8 +18,8 @@ gsap.registerPlugin(Observer);
 const INTRO_SETTLE_MS = 1500;
 const KEYS = new Set(["ArrowDown", "PageDown", " "]);
 const SCROLLING = new Set(["intro", "sailReveal"]);
-/** States whose reduced-motion variant is a cut under the veil (sailReveal, setSail, travel). */
-const VEILED = new Set(["sailReveal", "departing", "travelling"]);
+/** States whose reduced-motion variant is a cut under the veil (sailReveal, travel, the projects reveal). */
+const VEILED = new Set(["sailReveal", "travelling", "projectsReveal"]);
 
 /**
  * Scroll, swipe and keys for the sail reveal (docs/PLAN.md "Scroll interaction"). GSAP Observer listens only at the

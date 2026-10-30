@@ -7,7 +7,14 @@ import { spin } from "@/scene/controls";
 
 // Sequences that play by themselves offer Skip. The sail reveal does not (owner, 2026-10-25): the visitor's own
 // scroll or swipe drives it, and the Unfurl cue and ↓ keys play it for those who don't swipe.
-const CINEMATIC = new Set(["enteringHelm", "departing", "docking", "contactApproach", "travelling"]);
+const CINEMATIC = new Set([
+  "enteringHelm",
+  "departing",
+  "projectsReveal",
+  "docking",
+  "contactApproach",
+  "travelling",
+]);
 
 const LIVE: Partial<Record<string, string>> = {
   enteringHelm: "Approaching the helm",
@@ -16,7 +23,9 @@ const LIVE: Partial<Record<string, string>> = {
   techExplore: "The sail is set. Technologies are shown around the mast.",
   departing: "Setting sail.",
   voyage: "Under way. Arrived at the journey.",
-  travelling: "Sailing to the next station.",
+  travelling: "Changing section.",
+  projectsReveal: "Sailing on to the projects.",
+  projectSelect: "The projects, seen from above. The ship lies at rest.",
   port: "Arrived at the projects.",
   contact: "Arrived at the contact horizon.",
 };

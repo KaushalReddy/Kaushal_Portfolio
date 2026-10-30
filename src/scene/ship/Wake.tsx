@@ -47,7 +47,7 @@ const ARMS = { stem: 4.2, spread: 0.354 };
 const SETTLE = 70;
 const ARMS_FADE = 60;
 /** Speeds (m/s) between which a fresh stretch of wake goes from nothing to full strength. */
-const STRENGTH = [1, 12] as const;
+const STRENGTH = [0.5, 7] as const; // full at the film's cruising speed (sequences/journey.ts)
 
 type Point = { x: number; z: number; yaw: number; t: number; strength: number };
 

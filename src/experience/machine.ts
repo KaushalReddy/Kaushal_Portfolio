@@ -15,11 +15,15 @@ export type ExpState =
   | { name: "techExplore"; selected?: string }
   | { name: "departing" }
   | { name: "voyage"; milestone?: string }
+  // Projects (owner, 2026-10-29): the ship sails off and the camera rises to an aerial view (the only state here that
+  // moves her), then a stationary selector where she lies still until a project is confirmed (Phase 6: docking, port).
+  | { name: "projectsReveal" }
+  | { name: "projectSelect"; preview?: string }
   | { name: "docking" }
   | { name: "port"; projectId?: string }
   | { name: "contactApproach" }
   | { name: "contact" }
-  | { name: "travelling"; target: Station; milestone?: string };
+  | { name: "travelling"; target: Station };
 
 export type ExpEvent =
   | { type: "LOADED" }
@@ -34,7 +38,7 @@ export type ExpEvent =
   | { type: "CLOSE" }
   | { type: "SET_SAIL" }
   | { type: "NEXT" }
-  | { type: "NAVIGATE"; target: Station; milestone?: string }
+  | { type: "NAVIGATE"; target: Station }
   | { type: "RESTART" };
 
 export const initialState: ExpState = { name: "loading" };
@@ -43,7 +47,8 @@ export const initialState: ExpState = { name: "loading" };
 const SEQUENCE_NEXT: Partial<Record<ExpState["name"], ExpState>> = {
   enteringHelm: { name: "intro" },
   sailReveal: { name: "techExplore" },
-  departing: { name: "voyage", milestone: journey[0]?.id }, // Set Sail lands at the first milestone, its panel open
+  departing: { name: "voyage", milestone: journey[0]?.id }, // Set Sail lands on the journey's first achievement
+  projectsReveal: { name: "projectSelect" },
   docking: { name: "port" },
   contactApproach: { name: "contact" },
 };
@@ -62,6 +67,8 @@ const NAVIGABLE = new Set<ExpState["name"]>([
   "techExplore",
   "departing", // a new destination mid-departure: the ship carries on from where it is
   "voyage",
+  "projectsReveal",
+  "projectSelect",
   "port",
   "contact",
   "travelling",
@@ -74,11 +81,13 @@ export function transition(state: ExpState, event: ExpEvent): ExpState {
     return state.name === "fallback" || state.name === "error" ? state : { name: "error" };
   if (event.type === "NAVIGATE") {
     if (!NAVIGABLE.has(state.name)) return state;
-    // A milestone is a stop on the journey (Next / Previous); anywhere else it is ignored.
-    const milestone = event.target === "journey" ? event.milestone : undefined;
-    return milestone
-      ? { name: "travelling", target: "journey", milestone }
-      : { name: "travelling", target: event.target };
+    // Projects: the aerial reveal from wherever she is, never a passage down the route; once under way or there, a
+    // second request is a no-op (the reveal runs once).
+    if (event.target === "projects")
+      return state.name === "projectsReveal" || state.name === "projectSelect"
+        ? state
+        : { name: "projectsReveal" };
+    return { name: "travelling", target: event.target };
   }
   if (event.type === "RESTART") {
     return state.name === "loading" || state.name === "error" || state.name === "fallback"
@@ -88,8 +97,7 @@ export function transition(state: ExpState, event: ExpEvent): ExpState {
   if (event.type === "SEQ_DONE") {
     // A late completion from a sequence the user already left (stale runIds are filtered by the director).
     if (event.seq !== state.name) return state;
-    if (state.name === "travelling")
-      return state.milestone ? { name: "voyage", milestone: state.milestone } : STATION_STATE[state.target];
+    if (state.name === "travelling") return STATION_STATE[state.target];
     return SEQUENCE_NEXT[state.name] ?? state;
   }
 
@@ -114,6 +122,11 @@ export function transition(state: ExpState, event: ExpEvent): ExpState {
       if (event.type === "SELECT") return { name: "voyage", milestone: event.id };
       if (event.type === "CLOSE") return { name: "voyage" };
       if (event.type === "NEXT") return { name: "docking" };
+      return state;
+    case "projectSelect":
+      // Previewing a project never moves her; only a confirmed destination will (Phase 6).
+      if (event.type === "SELECT") return { name: "projectSelect", preview: event.id };
+      if (event.type === "CLOSE") return { name: "projectSelect" };
       return state;
     case "port":
       if (event.type === "SELECT") return { name: "port", projectId: event.id };

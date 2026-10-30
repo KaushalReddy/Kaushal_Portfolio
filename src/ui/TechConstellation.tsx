@@ -64,8 +64,11 @@ export function TechConstellation() {
   const [parents] = useState(() =>
     parentsOf(layoutFor(innerWidth / innerHeight)).slice(0, CONSTELLATION.length),
   );
-  // Departing: only the network stays, fading as the ship sails away (no buttons: nothing can be selected).
-  if (state.name !== "techExplore" && state.name !== "sailReveal" && state.name !== "departing") return null;
+  // Departing, or on the way back to Skills: only the network, fading out or in with the 3D nodes (its lines follow
+  // constellation.depart), so the lines never pop in after the nodes (owner, 2026-10-30); no buttons until there.
+  const toSkills = state.name === "travelling" && state.target === "skills";
+  if (state.name !== "techExplore" && state.name !== "sailReveal" && state.name !== "departing" && !toSkills)
+    return null;
   const selected = state.name === "techExplore" ? state.selected : undefined;
   return (
     <div style={screenBox} className="pointer-events-none z-10">
