@@ -4,9 +4,12 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { audio } from "@/audio/audio";
 import { rig } from "@/scene/CameraRig";
 import { constellation } from "@/scene/tech/icons";
-import { skipSequence, startDirector } from "./director";
+import { setJourneyPaused, skipSequence, startDirector } from "./director";
 import { initialState, type ExpEvent } from "./machine";
-import { STATION_U, voyage } from "./route";
+import { journey } from "@/content/journey";
+import { JOURNEY_END_U, ROUTE_LENGTH, routePose, voyage } from "./route";
+import { CRUISE, SHOT_SECONDS } from "./sequences/journey";
+import { AERIAL } from "./sequences/projects";
 import { useExp } from "./store";
 
 vi.mock("@/audio/audio", () => ({
@@ -46,34 +49,36 @@ afterEach(() => {
   gsap.globalTimeline.clear();
 });
 
-test("Set Sail starts the departure once; it ends at the first station in the follow view, the constellation gone", () => {
+test("Set Sail: she starts sailing at once, the wind fills the sail and the constellation goes, then the film", () => {
   send({ type: "SET_SAIL" });
   const run = timeline();
   send({ type: "SET_SAIL" }); // a double tap: ignored once departing
   expect(timeline()).toBe(run);
   expect(state()).toBe("departing");
+  expect(run.duration()).toBeLessThan(1.5); // the film follows at once
+  const at = (t: number) => (run.time(t), voyage.u);
+  expect(at(0.3)).toBeGreaterThan(0); // moving from the click
+  expect(at(0.9) - at(0.6)).toBeGreaterThan(at(0.6) - at(0.3)); // gathering way, smoothly
   run.progress(1);
-  expect(state()).toBe("voyage");
+  expect(useExp.getState().state).toEqual({ name: "voyage", milestone: journey[0].id });
   expect(seqDone()).toHaveLength(1);
-  expect(voyage.u).toBeCloseTo(STATION_U.journey, 5);
-  expect(rig.follow).toBe(1);
   expect(constellation.depart).toBe(1);
+  expect([rig.follow, rig.shot]).toEqual([1, 0]); // the first shot is gliding in
   expect(vi.mocked(audio.play).mock.calls.map(([c]) => c)).toEqual(["ropeTension", "windGust"]);
 });
 
-test("the ship waits for the wind: nothing moves during the anticipation, then it gathers way smoothly", () => {
+test("in the film she gathers way smoothly from rest, then sails on at an even, unhurried pace", () => {
   send({ type: "SET_SAIL" });
+  skipSequence();
+  expect(voyage.u * ROUTE_LENGTH).toBeCloseTo(0.7, 3); // she started sailing at the click, gathering way
   const tl = timeline();
-  tl.time(0.8);
-  expect(voyage.u).toBe(0);
-  // Accelerating: each equal slice of time covers more route than the last, early on.
-  const at = (t: number) => (tl.time(t), voyage.u);
-  const a = at(1.5) - at(1.0);
-  const b = at(2.0) - at(1.5);
-  const c = at(2.5) - at(2.0);
+  const at = (t: number) => (tl.time(t), voyage.u * ROUTE_LENGTH);
+  const a = at(1) - at(0);
+  const b = at(2) - at(1);
   expect(a).toBeGreaterThan(0);
-  expect(b).toBeGreaterThan(a);
-  expect(c).toBeGreaterThan(b);
+  expect(b).toBeGreaterThan(a); // gathering way
+  const pace = (at(SHOT_SECONDS) - at(SHOT_SECONDS - 0.5)) / 0.5;
+  expect(pace).toBeCloseTo(CRUISE, 0); // leaves the shot at cruising speed (~8 knots)
 });
 
 test("skip lands the departure's end with no cues it had not reached, and one completion", () => {
@@ -82,106 +87,89 @@ test("skip lands the departure's end with no cues it had not reached, and one co
   expect(state()).toBe("voyage");
   expect(seqDone()).toHaveLength(1);
   expect(audio.play).not.toHaveBeenCalled();
-  expect(voyage.u).toBeCloseTo(STATION_U.journey, 5);
+  expect(voyage.u * ROUTE_LENGTH).toBeCloseTo(0.7, 3);
 });
 
-test("a new destination mid-departure carries on from where the ship is: no jump, one completion", () => {
-  send({ type: "SET_SAIL" });
-  timeline().time(4);
-  const u = voyage.u;
-  expect(u).toBeGreaterThan(0);
-  send({ type: "NAVIGATE", target: "projects" });
-  expect(state()).toBe("travelling");
-  expect(voyage.u).toBe(u); // the old run is gone; the new one starts where the ship is
-  timeline().progress(1);
-  expect(state()).toBe("port");
-  expect(voyage.u).toBeCloseTo(STATION_U.projects, 5);
-  expect(seqDone()).toHaveLength(1); // the cancelled departure never completes
-});
-
-test("changing course mid-passage: the latest destination wins; sailing back, the ship comes about in a sailed turn", () => {
-  send({ type: "SET_SAIL" });
-  skipSequence();
-  send({ type: "NAVIGATE", target: "contact" });
-  timeline().progress(0.5);
-  const u = voyage.u;
-  expect(u).toBeGreaterThan(STATION_U.journey);
-  voyage.speed = 12; // under way, as the render loop measures it
-  send({ type: "NAVIGATE", target: "journey" }); // back the way she came
-  expect(voyage.u).toBe(u);
-  const tl = timeline();
-  // She carries on ahead while she turns off to starboard (no spinning on the spot), then heads back bow first.
-  tl.time(2);
-  expect(voyage.u).toBeGreaterThan(u);
-  expect(voyage.side).toBeGreaterThan(0);
-  expect(voyage.facing).toBe(1);
-  tl.progress(1);
-  expect(state()).toBe("voyage");
-  expect(voyage.u).toBeCloseTo(STATION_U.journey, 5);
-  expect(voyage.side).toBeCloseTo(0, 5); // back on the route
-  expect(voyage.facing).toBe(-1);
-});
-
-test("Set Sail again after sailing home comes about first, so she never sails stern first", () => {
-  send({ type: "SET_SAIL" });
-  skipSequence();
-  send({ type: "NAVIGATE", target: "skills" });
-  skipSequence();
-  expect(state()).toBe("techExplore");
-  expect(voyage.facing).toBe(-1); // home, lying the way she came
-  expect([voyage.u, voyage.side]).toEqual([0, 0]); // a skip through the turn lands exactly home, on the route
-  voyage.speed = 0;
-  send({ type: "SET_SAIL" });
-  const tl = timeline();
-  const uAt = (t: number) => (tl.time(t), voyage.u);
-  // Leaving bow first means heading towards -u, round a turn to starboard, before sailing up the route.
-  expect(uAt(3)).toBeLessThan(0);
-  expect(voyage.side).toBeLessThan(0);
-  tl.progress(1);
-  expect(state()).toBe("voyage");
-  expect(voyage.facing).toBe(1);
-  expect(voyage.u).toBeCloseTo(STATION_U.journey, 5);
-  expect(voyage.side).toBeCloseTo(0, 5);
-});
-
-test("progress never jumps and never overshoots the destination along a passage", () => {
-  send({ type: "SET_SAIL" });
-  skipSequence();
-  send({ type: "NAVIGATE", target: "contact" });
-  const tl = timeline();
+/** Runs `tl` on to its end in small steps, checking route progress never goes backwards. */
+function neverBack(tl: gsap.core.Timeline) {
   let prev = voyage.u;
-  for (let i = 1; i <= 400; i++) {
-    tl.progress(i / 400);
+  const from = tl.progress(); // on from wherever the run is now
+  for (let i = 1; i <= 100; i++) {
+    tl.progress(from + ((1 - from) * i) / 100);
     expect(voyage.u).toBeGreaterThanOrEqual(prev - 1e-12);
-    expect(voyage.u).toBeLessThanOrEqual(STATION_U.contact + 1e-9);
-    expect(voyage.u - prev).toBeLessThan(0.02); // no single step of more than 2 % of the route
     prev = voyage.u;
   }
-});
+}
 
-test("back to Skills after sailing: home again, the mast view and the constellation return", () => {
+test("menu navigation mid-film never sails her anywhere: she coasts to rest a few metres on, the way she was going", () => {
   send({ type: "SET_SAIL" });
   skipSequence();
+  timeline().time(4);
+  const u = voyage.u;
+  voyage.speed = 4; // under way, as the render loop measures it
+  send({ type: "NAVIGATE", target: "contact" });
+  expect(state()).toBe("travelling");
+  expect(voyage.u).toBe(u); // the old run is gone; nothing jumps
+  neverBack(timeline());
+  expect(state()).toBe("contact");
+  const metres = (voyage.u - u) * ROUTE_LENGTH;
+  expect(metres).toBeGreaterThan(0);
+  expect(metres).toBeLessThan(6); // a coast to rest, not a voyage
+});
+
+test("Skills and Journey from anywhere: camera and content transitions only; the ship never goes back", () => {
+  send({ type: "SET_SAIL" });
+  skipSequence();
+  timeline().time(SHOT_SECONDS - 1);
+  voyage.speed = 0;
+  const route: number[] = [voyage.u];
+  const entered: string[] = [];
+  const unsubscribe = useExp.subscribe((st) => entered.push(st.state.name));
+  // Skills from the film: the mast view and the constellation come back where she lies.
+  send({ type: "NAVIGATE", target: "skills" });
+  neverBack(timeline());
+  expect(state()).toBe("techExplore");
+  expect([rig.follow, constellation.depart, constellation.reveal]).toEqual([0, 0, 1]);
+  route.push(voyage.u);
+  // Journey from Skills: the film starts at once from where she lies (no departure replayed, no route reset).
+  send({ type: "NAVIGATE", target: "journey" });
+  skipSequence();
+  timeline().time(1.5);
+  expect(constellation.depart).toBe(1); // the tech stack has faded off the sail
+  expect(useExp.getState().state).toEqual({ name: "voyage", milestone: journey[0].id });
+  neverBack(timeline());
+  route.push(voyage.u);
+  // The projects, then Skills and Journey from the selector.
+  send({ type: "NAVIGATE", target: "projects" });
+  skipSequence();
+  route.push(voyage.u);
+  send({ type: "NAVIGATE", target: "skills" });
+  neverBack(timeline());
+  route.push(voyage.u);
+  send({ type: "NAVIGATE", target: "journey" });
+  skipSequence();
+  neverBack(timeline()); // past the journey stretch the film holds her still rather than sailing back to it
+  route.push(voyage.u);
+  for (let i = 1; i < route.length; i++) expect(route[i]).toBeGreaterThanOrEqual(route[i - 1]);
+  unsubscribe();
+  expect(entered).not.toContain("departing"); // the Set Sail departure is never replayed by navigation
+});
+
+test("quick successive menu picks end in the last one, from where she lies, with one completion", () => {
+  send({ type: "SET_SAIL" });
+  skipSequence();
+  dispatched = [];
+  const u = voyage.u;
+  send({ type: "NAVIGATE", target: "skills" });
+  send({ type: "NAVIGATE", target: "contact" });
   send({ type: "NAVIGATE", target: "skills" });
   timeline().progress(1);
   expect(state()).toBe("techExplore");
-  expect(voyage.u).toBeCloseTo(0, 5);
-  expect(rig.follow).toBe(0);
-  expect(constellation.depart).toBe(0);
-  expect(constellation.reveal).toBe(1);
-});
-
-test("choosing the station the ship is already at does not move it", () => {
-  send({ type: "SET_SAIL" });
-  skipSequence();
-  const u = voyage.u;
-  send({ type: "NAVIGATE", target: "journey" });
-  timeline().progress(1);
-  expect(state()).toBe("voyage");
   expect(voyage.u).toBe(u);
+  expect(seqDone()).toHaveLength(1);
 });
 
-test("restart mid-passage: back at the arrival, the ship where she lay, the follow view off; the old run never completes", () => {
+test("restart mid-transition: back at the arrival, the ship where she lay, the follow view off; the old run never completes", () => {
   send({ type: "SET_SAIL" });
   skipSequence();
   send({ type: "NAVIGATE", target: "contact" });
@@ -189,8 +177,117 @@ test("restart mid-passage: back at the arrival, the ship where she lay, the foll
   old.progress(0.4);
   send({ type: "RESTART" });
   expect(state()).toBe("arrival");
-  expect([voyage.u, voyage.side, voyage.facing, rig.follow, constellation.depart]).toEqual([0, 0, 1, 0, 0]);
+  expect([voyage.u, rig.follow, constellation.depart]).toEqual([0, 0, 0]);
   const before = seqDone().length;
   old.progress(1); // a late completion of the killed run
   expect(seqDone()).toHaveLength(before);
+});
+
+test("the journey film: a shot per achievement while she cruises on, advancing by itself unless paused", () => {
+  send({ type: "SET_SAIL" });
+  skipSequence();
+  expect(useExp.getState().state).toEqual({ name: "voyage", milestone: journey[0].id });
+  expect(rig.shot).toBe(0);
+  const shot = timeline();
+  const u = voyage.u;
+  shot.time(SHOT_SECONDS / 2);
+  expect(voyage.u).toBeGreaterThan(u); // cruising on, bow first
+  shot.time(SHOT_SECONDS + 0.01); // the end of the shot: on to the next achievement and the next shot
+  expect(useExp.getState().state).toEqual({ name: "voyage", milestone: journey[1].id });
+  expect(rig.shot).toBe(1);
+  // Paused: the shot ends and she coasts to a stop on it; playing again moves straight on.
+  setJourneyPaused(true);
+  timeline().progress(1);
+  expect(useExp.getState().state).toEqual({ name: "voyage", milestone: journey[1].id });
+  expect(voyage.u).toBeLessThanOrEqual(JOURNEY_END_U);
+  setJourneyPaused(false);
+  expect(useExp.getState().state).toEqual({ name: "voyage", milestone: journey[2].id });
+  // The last entry: she comes to rest within its shot and lies still; nothing advances.
+  send({ type: "SELECT", id: journey.at(-1)!.id });
+  const last = timeline();
+  const at = (t: number) => (last.time(t), voyage.u);
+  expect(at(SHOT_SECONDS - 1)).toBeLessThan(at(SHOT_SECONDS - 0.5)); // still sailing through the last shot
+  const end = last.duration();
+  expect(end).toBeGreaterThan(SHOT_SECONDS); // then slowing to rest just after it
+  expect(end).toBeLessThan(SHOT_SECONDS + 5);
+  expect((at(end) - at(end - 0.05)) * ROUTE_LENGTH).toBeLessThan(0.01); // at rest by the end
+  const still = at(end);
+  gsap.globalTimeline.totalTime(gsap.globalTimeline.totalTime() + 600);
+  expect(voyage.u).toBe(still); // and stays so
+  expect(useExp.getState().state).toEqual({ name: "voyage", milestone: journey.at(-1)!.id });
+});
+
+test("leaving the journey glides back round the ship to the follow view (no cut)", () => {
+  send({ type: "SET_SAIL" });
+  skipSequence();
+  send({ type: "NAVIGATE", target: "contact" });
+  expect([rig.shot, rig.glide]).toEqual([-1, 0]); // the follow view is the glide's goal
+  const tl = timeline();
+  tl.time(1.25);
+  expect(rig.glide).toBeGreaterThan(0);
+  expect(rig.glide).toBeLessThan(1);
+  tl.progress(1);
+  expect(rig.glide).toBe(1);
+  expect(state()).toBe("contact");
+});
+
+/** To the last journey screen, she at rest on it (as after the film). */
+function toLastScreen() {
+  send({ type: "SET_SAIL" });
+  skipSequence();
+  send({ type: "SELECT", id: journey.at(-1)!.id });
+  const run = timeline();
+  run.progress(1);
+  return run;
+}
+
+test("PROJECTS →: she sails off ahead, stern to the camera, and stops while the camera rises; the reveal runs once", () => {
+  toLastScreen();
+  const u0 = voyage.u;
+  send({ type: "NAVIGATE", target: "projects" });
+  expect(state()).toBe("projectsReveal");
+  const run = timeline();
+  send({ type: "NAVIGATE", target: "projects" }); // a second click: no second reveal
+  expect(timeline()).toBe(run);
+  const plan = { start: rig.position.clone() };
+  // Early on the camera is already rolling back along her line while she sails forward, away from it.
+  const shipAt = (u: number) => routePose(u);
+  const s0 = shipAt(voyage.u);
+  run.time(1.5);
+  const fwd = { x: Math.sin(s0.yaw), z: Math.cos(s0.yaw) };
+  const camBack = (rig.position.x - plan.start.x) * fwd.x + (rig.position.z - plan.start.z) * fwd.z;
+  const s1 = shipAt(voyage.u);
+  const shipAhead = (s1.x - s0.x) * fwd.x + (s1.z - s0.z) * fwd.z;
+  expect(camBack).toBeLessThan(-2);
+  expect(shipAhead).toBeGreaterThan(0.5);
+  // She recedes: progress grows smoothly (from rest, to rest) by the recede distance.
+  const at = (t: number) => (run.time(t), voyage.u);
+  expect(at(0.5) - at(0)).toBeLessThan(at(3) - at(2.5)); // gathering way
+  expect(at(6) - at(5.5)).toBeLessThan(at(3.5) - at(3)); // settling
+  run.progress(1);
+  expect((voyage.u - u0) * ROUTE_LENGTH).toBeCloseTo(AERIAL.recede, 3);
+  // The camera rose into the aerial view, high above the sea and well back.
+  expect(rig.position.y).toBeCloseTo(AERIAL.height, 5);
+  expect(rig.position.y - plan.start.y).toBeGreaterThan(50);
+  expect([rig.follow, rig.shot, rig.anchor]).toEqual([0, -1, 0]); // world-fixed, not riding the ship
+  expect(state()).toBe("projectSelect");
+  expect(seqDone().filter((e) => e.seq === "projectsReveal")).toHaveLength(1);
+});
+
+test("in the selector she lies still indefinitely: no run moves her, old timelines and callbacks cannot restart her", () => {
+  const film = toLastScreen(); // the last journey run, finished; it must never replay her motion
+  send({ type: "NAVIGATE", target: "projects" });
+  skipSequence();
+  expect(state()).toBe("projectSelect");
+  const still = voyage.u;
+  // Ten minutes of GSAP time; a stale shot replayed; the journey's play button; a project preview; stale completions.
+  gsap.globalTimeline.totalTime(gsap.globalTimeline.totalTime() + 600);
+  film.progress(1);
+  setJourneyPaused(false);
+  send({ type: "SELECT", id: "apex-f1" });
+  send({ type: "SEQ_DONE", seq: "voyage", runId: 1 });
+  send({ type: "SEQ_DONE", seq: "projectsReveal", runId: 1 });
+  expect(voyage.u).toBe(still);
+  expect(useExp.getState().state).toEqual({ name: "projectSelect", preview: "apex-f1" });
+  expect(gsap.getTweensOf(voyage)).toHaveLength(0); // nothing is driving her
 });

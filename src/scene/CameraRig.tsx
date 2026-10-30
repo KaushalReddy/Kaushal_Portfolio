@@ -2,7 +2,7 @@
 
 import { useFrame } from "@react-three/fiber";
 import { MathUtils, Matrix4, Vector3, type PerspectiveCamera } from "three";
-import { ARRIVAL_CAMERA } from "@/experience/sequences/cameras";
+import { ARRIVAL_CAMERA, shotFor, type Shot } from "@/experience/sequences/cameras";
 import { bleed, visible } from "./bleed";
 import { fromPivot, orbit, orbitAim, orbitAround } from "./controls";
 import { DRAFT } from "./ship/buoyancy";
@@ -27,6 +27,19 @@ export const rig = {
    * every frame from where the ship lies (ship/Ship.tsx shipPlace), so the camera follows without owning the ship.
    */
   follow: 0,
+  /**
+   * The journey's cinematic shot (index into the journey, sequences/cameras.ts shotFor; −1: none) and its progress
+   * 0 … 1, both GSAP's (sequences/journey.ts). While one plays it stands in for the follow pose.
+   */
+  shot: -1,
+  shotT: 0,
+  /** A still pose (her heading frame) the follow layer glides to when there is no shot: the mast view on the way home. */
+  hold: null as Shot | null,
+  /**
+   * 0 … 1 glide (GSAP's) from the pose captured by captureGlide() to the current shot or, with no shot, the follow
+   * pose: round the ship (polar, in her heading frame), never through her.
+   */
+  glide: 1,
 };
 
 /**
@@ -47,13 +60,70 @@ export const FOLLOW_CAMERA = {
    */
   keepUp: 2,
 };
-/** Lift (m) at the middle of the blend into or out of the follow view: the path clears the rigging. */
-const FOLLOW_ARC = 6;
 let followYaw: number | null = null;
 const followPos = new Vector3();
 const followAim = new Vector3();
 /** Where the camera tracks along the ship's way (world x, z), easing after her. */
 const tracked = { x: 0, z: 0 };
+/** The pose a glide starts from, in the ship's heading frame (x = port, z = bow; captureGlide). */
+const glideFrom = { pos: new Vector3(), aim: new Vector3() };
+/** Lift and outward swing (m) at the middle of a glide, keeping it clear of the rigging. */
+const GLIDE_LIFT = 4;
+const GLIDE_SWING = 12;
+/** The camera's last pose (world), for captureGlide. */
+const last = { pos: new Vector3(), aim: new Vector3() };
+const local = { pos: new Vector3(), aim: new Vector3() };
+const lag = new Vector3();
+/**
+ * In a journey shot the camera follows only this share of her travel since the shot began, so she sails forward
+ * through the frame (owner, 2026-10-30: she didn't look as if she was sailing); the aim stays on her.
+ */
+const SHOT_KEEP = 0.8;
+const shotOrigin = { x: 0, z: 0, shot: -1 };
+
+/** Interpolates two heading-frame points round the ship (angle and radius about her middle), height linearly. */
+function polarLerp(a: Vector3, b: Vector3, t: number, out: Vector3, swing = 0) {
+  const ra = Math.hypot(a.x, a.z);
+  const from = Math.atan2(a.x, a.z);
+  const turn = Math.atan2(Math.sin(Math.atan2(b.x, b.z) - from), Math.cos(Math.atan2(b.x, b.z) - from));
+  const angle = from + turn * t;
+  const r = ra + (Math.hypot(b.x, b.z) - ra) * t + swing * Math.sin(Math.PI * t);
+  return out.set(Math.sin(angle) * r, a.y + (b.y - a.y) * t, Math.cos(angle) * r);
+}
+
+/** World → the ship's heading frame (about where she lies, turned by the follow heading). */
+function toLocal(world: Vector3, out: Vector3) {
+  const yaw = followYaw ?? shipPlace.yaw;
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  const dx = world.x - shipPlace.x;
+  const dz = world.z - shipPlace.z;
+  return out.set(dx * c - dz * s, world.y, dx * s + dz * c);
+}
+
+/**
+ * Hands the camera to the world-fixed base layer exactly where it is now (no jump): base pose = the current view,
+ * not carried by the ship, no orbit, follow, shot or look offsets. Sequences then move rig.position / rig.target.
+ */
+export function holdView() {
+  rig.position.copy(last.pos);
+  rig.target.copy(last.aim);
+  rig.anchor = 0;
+  rig.orbit.az = rig.orbit.el = 0;
+  rig.orbit.fit = 1;
+  rig.look.yaw = rig.look.pitch = 0;
+  rig.follow = 0;
+  rig.shot = -1;
+  rig.hold = null;
+  rig.glide = 1;
+}
+
+/** Starts a glide from wherever the camera is now (a new shot, or back to the follow view). */
+export function captureGlide() {
+  toLocal(last.pos, glideFrom.pos);
+  toLocal(last.aim, glideFrom.aim);
+  rig.glide = 0;
+}
 
 /** The follow camera's position and aim for the ship at shipPlace, its heading eased by `dt` (null: snap). */
 function followPose(dt: number | null) {
@@ -71,15 +141,47 @@ function followPose(dt: number | null) {
   }
   const c = Math.cos(followYaw);
   const s = Math.sin(followYaw);
+  // The pose in her heading frame: the shot's move, or the follow offset carried by the eased track.
+  const shot = shotFor(rig.shot) ?? rig.hold;
+  if (shot) {
+    // Framed on the ship herself, not the eased track, so each move holds its composition.
+    tracked.x = shipPlace.x;
+    tracked.z = shipPlace.z;
+    polarLerp(shot.from, shot.to, rig.shotT, local.pos);
+    local.aim.lerpVectors(shot.aimFrom, shot.aimTo, rig.shotT);
+  } else {
+    lag.set(tracked.x, 0, tracked.z).sub(followPos.set(shipPlace.x, 0, shipPlace.z));
+    const lx = lag.x * c - lag.z * s;
+    const lz = lag.x * s + lag.z * c;
+    local.pos.copy(FOLLOW_CAMERA.offset).add(followPos.set(lx, 0, lz));
+    local.aim.copy(FOLLOW_CAMERA.lookAhead).add(followPos);
+  }
+  if (rig.glide < 1) {
+    const g = rig.glide;
+    polarLerp(glideFrom.pos, local.pos, g, local.pos, GLIDE_SWING).y += GLIDE_LIFT * Math.sin(Math.PI * g);
+    local.aim.lerpVectors(glideFrom.aim, local.aim, g);
+  }
   const place = (v: Vector3, out: Vector3) =>
-    out.set(tracked.x + v.x * c + v.z * s, v.y, tracked.z - v.x * s + v.z * c);
-  place(FOLLOW_CAMERA.offset, followPos);
-  place(FOLLOW_CAMERA.lookAhead, followAim);
+    out.set(shipPlace.x + v.x * c + v.z * s, v.y, shipPlace.z - v.x * s + v.z * c);
+  place(local.pos, followPos);
+  place(local.aim, followAim);
+  if (rig.shot >= 0) {
+    if (shotOrigin.shot !== rig.shot || shipPlace.cut) {
+      shotOrigin.shot = rig.shot;
+      shotOrigin.x = shipPlace.x;
+      shotOrigin.z = shipPlace.z;
+    }
+    followPos.x -= (1 - SHOT_KEEP) * (shipPlace.x - shotOrigin.x);
+    followPos.z -= (1 - SHOT_KEEP) * (shipPlace.z - shotOrigin.z);
+  } else shotOrigin.shot = -1;
 }
 
 /** Back to the arrival: the follow view off and its heading forgotten. */
 export function resetFollow() {
   rig.follow = 0;
+  rig.shot = -1;
+  rig.hold = null;
+  rig.glide = 1;
   followYaw = null;
 }
 
@@ -115,11 +217,10 @@ export function CameraRig() {
     orbitAround(orbitAim(rig.target, rig.orbit.fit, aimAt), rig.orbit.az, 0, aimAt);
     camera.position.lerpVectors(base, onShip.copy(base).applyMatrix4(carry), rig.anchor);
     target.lerpVectors(aimAt, onShip.copy(aimAt).applyMatrix4(carry), rig.anchor);
-    // The voyage: blend to the follow camera, lifting over the rigging on the way.
+    // The voyage: blend to the follow layer (glides round the ship are its own; this blend only hands over).
     if (rig.follow > 0) {
       followPose(Math.min(dt, 0.1));
       camera.position.lerp(followPos, rig.follow);
-      camera.position.y += FOLLOW_ARC * Math.sin(Math.PI * rig.follow);
       target.lerp(followAim, rig.follow);
     } else followYaw = null;
     if (rig.look.yaw || rig.look.pitch) {
@@ -128,6 +229,8 @@ export function CameraRig() {
       gaze.applyAxisAngle(right, rig.look.pitch).applyAxisAngle(UP, -rig.look.yaw);
       target.addVectors(camera.position, gaze);
     }
+    last.pos.copy(camera.position);
+    last.aim.copy(target);
     camera.lookAt(target); // world up: the horizon stays level, no roll
     const cam = camera as PerspectiveCamera;
     const fov = screenFov(rig.fov, aspect);

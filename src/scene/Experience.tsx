@@ -13,6 +13,7 @@ import { watchTabVisibility } from "@/experience/visibility";
 import { hasWebGL2 } from "@/lib/webgl";
 import { Controls } from "@/ui/Controls";
 import { IntroPanel } from "@/ui/IntroPanel";
+import { JourneyReel } from "@/ui/JourneyReel";
 import { RevealInput } from "@/ui/RevealInput";
 import { TechConstellation } from "@/ui/TechConstellation";
 import { WelcomeTitle } from "@/ui/WelcomeTitle";
@@ -159,6 +160,7 @@ export default function Experience() {
       <WelcomeTitle />
       <IntroPanel />
       <TechConstellation />
+      <JourneyReel />
       <RevealInput />
       {process.env.NODE_ENV !== "production" && <DevOverlay />}
     </>

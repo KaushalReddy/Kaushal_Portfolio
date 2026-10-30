@@ -40,7 +40,7 @@ const MAX_TRIM = 0.025;
  * shorter pitch of a ship driving through a seaway (rad, s). Layered on the buoyancy, so she never sits bolt upright.
  */
 const UNDER_SAIL = {
-  speeds: [2, 12],
+  speeds: [1, 6], // fully under sail at the film's cruising speed
   heel: 0.03,
   roll: 0.03,
   rollPeriod: 7.5,
@@ -128,8 +128,8 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
     const g = hull.current;
     if (!g) return;
     const step = Math.min(dt, 0.1); // no lurch after a stalled frame
-    // On the route (GSAP owns voyage.u, side and facing; this loop only reads them and derives speed and heading).
-    routePose(voyage.u, shipPlace, voyage.side);
+    // On the route (GSAP owns voyage.u; this loop only reads it and derives speed and heading).
+    routePose(voyage.u, shipPlace);
     const dx = shipPlace.x - lastX;
     const dz = shipPlace.z - lastZ;
     const moved = Math.hypot(dx, dz);
@@ -151,8 +151,8 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
         step,
       );
     }
-    // The bow follows the way she moves (so she sails her turns); at rest it lies along the route, bow to `facing`.
-    const along = shipPlace.yaw + (voyage.facing < 0 ? Math.PI : 0);
+    // The bow follows the way she moves; at rest it lies along the route.
+    const along = shipPlace.yaw;
     const want = ground > STEERAGE ? Math.atan2(dx, dz) : along;
     if (heading === null || shipPlace.cut) heading = along;
     else heading += turnTo(heading, want) * (1 - Math.exp(-HELM_RATE * step));

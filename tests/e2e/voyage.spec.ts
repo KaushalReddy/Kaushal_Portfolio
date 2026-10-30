@@ -39,11 +39,31 @@ test("Set Sail starts the voyage; the menu sails between stations, the latest ch
   await expect(page.getByRole("button", { name: "React", exact: true })).toHaveCount(0);
   await expect(state(page)).toHaveAttribute("data-exp-state", "voyage", PASSAGE);
 
-  // To the projects, then change course mid-passage to the contact horizon: it ends where it was last sent.
-  await navigate(page, "Projects");
-  await expect(state(page)).toHaveAttribute("data-exp-state", "travelling");
+  // Phase 5: the journey film opens on the first achievement; → (or Next) cuts to the next; Pause holds it.
+  await expect(page.getByRole("region", { name: /Started B\.Tech/ })).toBeVisible();
+  const pause = page.getByRole("button", { name: "Pause" });
+  await pause.click();
+  await expect(pause).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("region", { name: "Hackathons" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Events" }).getByRole("listitem")).toHaveCount(5);
+  await expect(state(page)).toHaveAttribute("data-exp-state", "voyage");
+  await expect(page.getByRole("button", { name: /^Previous:/ })).toBeEnabled();
+
+  // The last screen's Projects →: she sails off as the camera rises, then lies still in the aerial selector.
+  await page.getByRole("button", { name: /^Next:/ }).click();
+  await page.getByRole("button", { name: /^Next:/ }).click();
+  await page.getByRole("button", { name: "On to the projects" }).click();
+  await expect(state(page)).toHaveAttribute("data-exp-state", "projectsReveal");
+  await expect(state(page)).toHaveAttribute("data-exp-state", "projectSelect", PASSAGE);
+  await page.waitForTimeout(3000); // and stays there: nothing sails her on
+  await expect(state(page)).toHaveAttribute("data-exp-state", "projectSelect");
+
+  // On to the contact horizon, then change course mid-passage back to the journey: it ends where it was last sent.
   await navigate(page, "Contact");
-  await expect(state(page)).toHaveAttribute("data-exp-state", "contact", PASSAGE);
+  await expect(state(page)).toHaveAttribute("data-exp-state", "travelling");
+  await navigate(page, "Journey");
+  await expect(state(page)).toHaveAttribute("data-exp-state", "voyage", PASSAGE);
 
   // Home: the constellation and Set Sail are back.
   await navigate(page, "Skills");
@@ -61,6 +81,6 @@ test.describe("reduced motion", () => {
     await page.getByRole("button", { name: "Set Sail" }).click();
     await expect(state(page)).toHaveAttribute("data-exp-state", "voyage", PASSAGE);
     await navigate(page, "Projects");
-    await expect(state(page)).toHaveAttribute("data-exp-state", "port", PASSAGE);
+    await expect(state(page)).toHaveAttribute("data-exp-state", "projectSelect", PASSAGE);
   });
 });

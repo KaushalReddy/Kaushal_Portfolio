@@ -1,4 +1,6 @@
-// Pure experience state machine: no runtime imports, unit-tested with Vitest.
+// Pure experience state machine: no runtime imports (content data only), unit-tested with Vitest.
+
+import { journey } from "@/content/journey";
 
 export type Station = "skills" | "journey" | "projects" | "contact";
 
@@ -13,6 +15,10 @@ export type ExpState =
   | { name: "techExplore"; selected?: string }
   | { name: "departing" }
   | { name: "voyage"; milestone?: string }
+  // Projects (owner, 2026-10-29): the ship sails off and the camera rises to an aerial view (the only state here that
+  // moves her), then a stationary selector where she lies still until a project is confirmed (Phase 6: docking, port).
+  | { name: "projectsReveal" }
+  | { name: "projectSelect"; preview?: string }
   | { name: "docking" }
   | { name: "port"; projectId?: string }
   | { name: "contactApproach" }
@@ -41,14 +47,15 @@ export const initialState: ExpState = { name: "loading" };
 const SEQUENCE_NEXT: Partial<Record<ExpState["name"], ExpState>> = {
   enteringHelm: { name: "intro" },
   sailReveal: { name: "techExplore" },
-  departing: { name: "voyage" },
+  departing: { name: "voyage", milestone: journey[0]?.id }, // Set Sail lands on the journey's first achievement
+  projectsReveal: { name: "projectSelect" },
   docking: { name: "port" },
   contactApproach: { name: "contact" },
 };
 
 const STATION_STATE: Record<Station, ExpState> = {
   skills: { name: "techExplore" },
-  journey: { name: "voyage" },
+  journey: { name: "voyage", milestone: journey[0]?.id },
   projects: { name: "port" },
   contact: { name: "contact" },
 };
@@ -60,6 +67,8 @@ const NAVIGABLE = new Set<ExpState["name"]>([
   "techExplore",
   "departing", // a new destination mid-departure: the ship carries on from where it is
   "voyage",
+  "projectsReveal",
+  "projectSelect",
   "port",
   "contact",
   "travelling",
@@ -71,7 +80,14 @@ export function transition(state: ExpState, event: ExpEvent): ExpState {
   if (event.type === "FAILED")
     return state.name === "fallback" || state.name === "error" ? state : { name: "error" };
   if (event.type === "NAVIGATE") {
-    return NAVIGABLE.has(state.name) ? { name: "travelling", target: event.target } : state;
+    if (!NAVIGABLE.has(state.name)) return state;
+    // Projects: the aerial reveal from wherever she is, never a passage down the route; once under way or there, a
+    // second request is a no-op (the reveal runs once).
+    if (event.target === "projects")
+      return state.name === "projectsReveal" || state.name === "projectSelect"
+        ? state
+        : { name: "projectsReveal" };
+    return { name: "travelling", target: event.target };
   }
   if (event.type === "RESTART") {
     return state.name === "loading" || state.name === "error" || state.name === "fallback"
@@ -106,6 +122,11 @@ export function transition(state: ExpState, event: ExpEvent): ExpState {
       if (event.type === "SELECT") return { name: "voyage", milestone: event.id };
       if (event.type === "CLOSE") return { name: "voyage" };
       if (event.type === "NEXT") return { name: "docking" };
+      return state;
+    case "projectSelect":
+      // Previewing a project never moves her; only a confirmed destination will (Phase 6).
+      if (event.type === "SELECT") return { name: "projectSelect", preview: event.id };
+      if (event.type === "CLOSE") return { name: "projectSelect" };
       return state;
     case "port":
       if (event.type === "SELECT") return { name: "port", projectId: event.id };

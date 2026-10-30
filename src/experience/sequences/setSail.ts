@@ -1,62 +1,40 @@
 import gsap from "gsap";
 import type { Cue } from "@/audio/audio";
-import { FOLLOW_CAMERA, rig } from "@/scene/CameraRig";
-import { dissolve } from "@/scene/ship/dissolve";
 import { sail } from "@/scene/ship/sail";
 import { constellation } from "@/scene/tech/icons";
-import { STATION_U, voyage } from "../route";
+import { ROUTE_LENGTH, voyage } from "../route";
 import { revealUi } from "./sailReveal";
-import { passage } from "./travel";
 
-// The departure (docs/PLAN.md Phase 4): the wind catches the sail, the ship gathers way along the route to the first
-// station, the camera blends from the mast view into the follow view and the tech constellation falls away behind.
-// GSAP owns route progress (voyage.u); the ship, camera follow, wake and sailing sound all derive from it.
+// The departure (docs/PLAN.md Phase 4, shortened in Phase 5): the wind catches the sail and the tech constellation falls
+// away, then straight into the journey's film (owner, 2026-10-29: "as soon as I click Set Sail the cinematic view
+// should appear"), whose first shot glides in from the mast view while she gathers way (sequences/journey.ts).
 
-/** Seconds of anticipation (rope groan, gust, the sail filling) before the ship starts to move. */
+/** Seconds of the departure (rope groan, gust, the sail filling) before the film begins. */
 export const ANTICIPATION = 0.9;
-/** Metres the camera's path may come within the rigging during a blend: the proximity dissolve covers it. */
-const DISSOLVE = 1.2;
+/** Metres she covers in it, gathering way from rest (≈ 1.5 m/s by its end). */
+const GATHER = 0.7;
 
-/** Adds the blend into the follow view (from wherever the camera is) to `tl` at `at`, over `duration` seconds. */
-export function toFollow(tl: gsap.core.Timeline, at: number, duration: number) {
-  tl.to(
-    rig,
-    {
-      follow: 1,
-      fov: FOLLOW_CAMERA.fov,
-      duration,
-      ease: "power2.inOut",
-      onUpdate: () => (dissolve.value = DISSOLVE * Math.sin(Math.PI * rig.follow)),
-    },
-    at,
+export function setSail(play: (cue: Cue) => void) {
+  return (
+    gsap
+      .timeline()
+      .call(() => play("ropeTension"), [], 0)
+      .call(() => play("windGust"), [], 0.25)
+      // The canvas fills past full as the gust hits, then settles (on its own, while the film begins); the braces were
+      // hauled taut in the reveal.
+      .to(sail.belly, { value: 1.14, duration: 0.6, ease: "power2.out" }, 0.25)
+      .call(() => void gsap.to(sail.belly, { value: 1, duration: 1.4, ease: "sine.inOut" }), [], ANTICIPATION)
+      .to(constellation, { depart: 1, duration: ANTICIPATION, ease: "power2.out" }, 0.1)
+      // She starts sailing at the click (owner, 2026-10-29), gathering way from rest; the film's first shot carries
+      // straight on from the speed she has reached (sequences/journey.ts).
+      .to(voyage, { u: voyage.u + GATHER / ROUTE_LENGTH, duration: ANTICIPATION, ease: "power2.in" }, 0)
   );
 }
 
-export function setSail(play: (cue: Cue) => void) {
-  const tl = gsap
-    .timeline()
-    .call(() => play("ropeTension"), [], 0)
-    .call(() => play("windGust"), [], 0.25)
-    // The canvas fills past full as the gust hits, then settles; the braces were hauled taut in the reveal.
-    .to(sail.belly, { value: 1.14, duration: 0.6, ease: "power2.out" }, 0.25)
-    .to(sail.belly, { value: 1, duration: 1.4, ease: "sine.inOut" }, 0.85)
-    .to(constellation, { depart: 1, duration: 1.2, ease: "power2.out" }, 0.1); // mostly gone before the camera moves off
-  // Home after a voyage she lies facing back the way she came: she comes about first (travel.ts passage).
-  passage(tl, "journey", ANTICIPATION);
-  toFollow(tl, 0.5, 4);
-  return tl;
-}
-
-/** Reduced motion: a short veiled cut to the ship lying at the first station, seen from the follow view. */
+/** Reduced motion: the gust, the constellation gone at once, then the film's still first shot. */
 export function setSailCut(play: (cue: Cue) => void) {
-  return veiledCut(() => {
-    voyage.u = STATION_U.journey;
-    voyage.side = 0;
-    voyage.facing = 1;
-    rig.follow = 1;
-    rig.fov = FOLLOW_CAMERA.fov;
+  return gsap.timeline().call(() => {
     constellation.depart = 1;
-    dissolve.value = 0;
     play("windGust");
   });
 }

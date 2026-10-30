@@ -33,16 +33,27 @@ export type Tech = {
 export type JourneyEntry = {
   id: string;
   kind: "education" | "hackathon" | "achievement" | "growth";
+  /** The title, in the large serif. */
   name: string;
+  /** The supporting line beneath it: university, events, team. */
+  subtitle: string | null;
   role: "participant" | "team-lead" | null;
   date: string | null;
-  location: string | null;
+  /** Owner-written portfolio copy. */
   summary: string | null;
-  outcome:
-    | { type: "ranking"; detail: string | null }
-    | { type: "grade"; value: number; scale: number; semester: string | null }
-    | null;
+  /** Short confirmed facts shown on one line (e.g. "Class of 2027"). */
+  facts: string[];
+  /** Events gathered on one screen (the hackathons); each shows only its confirmed details. */
+  events: JourneyEvent[];
   projects: ProjectId[];
+};
+
+export type JourneyEvent = {
+  name: string;
+  date: string | null;
+  organiser: string | null;
+  team: string | null;
+  project: string | null;
 };
 
 export type Project = {

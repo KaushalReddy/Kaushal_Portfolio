@@ -105,9 +105,10 @@ export default function Lite() {
           {journey.map((j) => (
             <li key={j.id}>
               <span className="font-medium">{j.name}</span>
+              {j.subtitle && ` · ${j.subtitle}`}
               {j.date && ` · ${j.date}`}
-              {j.location && ` · ${j.location}`}
               {j.role && ` · ${j.role === "team-lead" ? "Team lead" : "Participant"}`}
+              {j.facts.map((f) => ` · ${f}`)}
               {j.summary && <p>{j.summary}</p>}
             </li>
           ))}
