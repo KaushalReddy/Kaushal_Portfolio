@@ -8,6 +8,9 @@ const state = (page: Page) => page.locator("[data-exp-state]");
 
 async function toHelm(page: Page) {
   await page.goto("/?test=fast&step=1");
+  // The island loads in the background after arrival and on software WebGL holds the page for minutes: let it finish
+  // first, so it never competes with the steps under test (as in voyage.spec.ts).
+  await expect(state(page)).toHaveAttribute("data-island-ready", "true", { timeout: 240_000 });
   await page.getByRole("button", { name: "Begin Voyage" }).click();
   await expect(state(page)).toHaveAttribute("data-exp-state", "intro");
 }

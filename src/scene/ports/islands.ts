@@ -105,6 +105,8 @@ function ellipse(x: number, z: number, cx: number, cz: number, ax: number, az: n
 export type Terrain = {
   height: (x: number, z: number) => number;
   built: (x: number, z: number) => number;
+  /** Built ground painted in its own colour: `built` without the roads' corridors (their verges stay natural). */
+  paved?: (x: number, z: number) => number;
   forest: (x: number, z: number) => number;
   radius: number;
   /** 1 where the shore is sand, 0 where it is rock (the project island). */
@@ -120,7 +122,7 @@ const FRONT: Record<IslandTheme, 1 | -1> = { motorsport: -1, japanese: 1, wellne
 /** Eases `h` to `level` where `mask` is 1. */
 const flatten = (h: number, mask: number, level: number) => h + (level - h) * mask;
 
-/** A forest wherever the ground is natural, above the beach and not too steep, with clearings from noise. */
+/** A forest wherever the ground is natural, above the beach, below the treeline and not too steep, with clearings. */
 function forestOf(
   height: (x: number, z: number) => number,
   built: (x: number, z: number) => number,
@@ -133,8 +135,11 @@ function forestOf(
     const clear = fbm(x / 70, z / 70, seed + 5, 3);
     return (
       smooth(2.5, 6, y) *
-      smooth(1.9, 1.3, slope) * // forest over steep hills too, as in the reference; only cliffs stay bare
-      (1 - smooth(0.02, 0.25, built(x, z))) *
+      // Forest over steep hills, thinning out on crags and cliffs (from ~42°, gone by ~53°) so their rock shows;
+      // and a treeline below the crest (owner, 2026-11-01: one massif with exposed rock, vegetation by elevation).
+      smooth(1.35, 0.9, slope) *
+      smooth(195, 150, y) *
+      (1 - smooth(0.1, 0.4, built(x, z))) *
       smooth(-0.42, -0.2, clear)
     );
   };
@@ -142,10 +147,10 @@ function forestOf(
 
 /** Built-ground colours (linear via Color): track apron, temple courtyard, lagoon water edge, campus paving. */
 const BUILT: Record<IslandTheme, Color> = {
-  motorsport: new Color("#6F8A4A"), // mown infield grass between the paved parts
+  motorsport: new Color("#4F6537"), // mown infield grass between the paved parts
   japanese: new Color("#B3A383"), // raked gravel courtyard, as in the reference
   wellness: new Color("#3E5A2E"), // reeds and water-edge planting round the lagoon
-  research: new Color("#6E8B48"), // landscaped lawns between the campus buildings
+  research: new Color("#4C6436"), // landscaped lawns between the campus buildings
 };
 const PAVING = new Color("#8A877F");
 /** The canopy's height (m) and its two tones per island. */
@@ -156,7 +161,7 @@ const CANOPY: Record<IslandTheme, { height: number; a: string; b: string; grass:
   research: { height: 14, a: "#2E4826", b: "#425F32", grass: "#7A935E" },
 };
 
-/** The terrain mesh at `segments` × `segments`: the ground with the canopy over it, splat weights and built colour. */
+/** The terrain mesh at `segments` × `segments`: the ground, splat weights (the forest's as its floor) and built colour. */
 function terrainMesh(t: Terrain, seed: number, segments: number) {
   const size = t.radius * 2.9;
   const g = new PlaneGeometry(size, size, segments, segments).rotateX(-Math.PI / 2);
@@ -166,10 +171,7 @@ function terrainMesh(t: Terrain, seed: number, segments: number) {
     const x = p.getX(i);
     const z = p.getZ(i);
     forest[i] = t.forest(x, z);
-    // Crowns: a little relief at the scale of single trees; the shader draws the crowns themselves (big low-frequency
-    // bulges here read as rounded green mounds, not forest).
-    const crowns = 0.86 + 0.1 * vnoise(x / 5, z / 5, seed + 61) + 0.04 * vnoise(x / 14, z / 14, seed + 62);
-    p.setY(i, t.height(x, z) + forest[i] * canopyAt(x, z) * crowns);
+    p.setY(i, t.height(x, z)); // the trees stand on it (plantForest), no canopy surface over it
   }
   g.computeVertexNormals();
   const n = g.attributes.normal;
@@ -181,7 +183,10 @@ function terrainMesh(t: Terrain, seed: number, segments: number) {
     const z = p.getZ(i);
     const ground = t.height(x, z);
     const slope = 1 - n.getY(i);
-    const built = t.built(x, z) * smooth(0.5, 1.5, ground);
+    // Built ground as painted: its edge wanders with noise, so no district sits on a clean oval or slab of lawn (the
+    // grading under it is unchanged).
+    const edge = 0.3 + 0.35 * vnoise(x / 26, z / 26, seed + 71);
+    const built = smooth(edge - 0.25, edge + 0.2, (t.paved ?? t.built)(x, z)) * smooth(0.5, 1.5, ground);
     const canopyW = forest[i] * (1 - built);
     // Sand only where the shore is a beach; rocky shores show rock down to the water.
     const beach = t.beach?.(x, z) ?? 1;
@@ -1692,7 +1697,15 @@ export function islandTerrain(R: number, seed: number) {
     return r.d > ROAD_HALF + 9 ? h : flatten(h, wayMask(r), r.level);
   };
   const built = (x: number, z: number) => Math.max(districtsBuilt(x, z), quay(x, z), roadMask(x, z));
-  return { terrain: { radius: R, height, built, forest: () => 0, beach } as Terrain, roads, grades, graded };
+  // Paving only as far back as the waterfront's buildings (their backs at z ≈ −282): behind them the graded quay is grass,
+  // so the harbour meets the island through a green edge rather than ending in a slab.
+  const paved = (x: number, z: number) => Math.max(districtsBuilt(x, z), quay(x, z) * smooth(-262, -284, z));
+  return {
+    terrain: { radius: R, height, built, paved, forest: () => 0, beach } as Terrain,
+    roads,
+    grades,
+    graded,
+  };
 }
 
 /**
@@ -1700,7 +1713,7 @@ export function islandTerrain(R: number, seed: number) {
  * edge, parapets and piers down to the ground; where it cuts more than WALL_CUT into a slope, a stone retaining wall on
  * that side (`ground`: the island before any way was graded).
  */
-function wayParts(road: Road, ground: (x: number, z: number) => number): Part[] {
+function wayParts(road: Road, ground: (x: number, z: number) => number, order = 0): Part[] {
   const { path, level, half, bridge } = road;
   const last = path.length - 1;
   const quads = (keep: (i: number) => boolean, vert: (i: number, side: 0 | 1) => number[]) => {
@@ -1733,7 +1746,9 @@ function wayParts(road: Road, ground: (x: number, z: number) => number): Part[] 
   const parts: Part[] = [];
   if (road.kind === "road") {
     parts.push(
-      { geo: surface(-half, half, 0.12), mat: "road" },
+      // Each later way a few millimetres lower: where a branch joins, the road it joins is drawn over it (a clean
+      // junction, no two surfaces fighting at one depth).
+      { geo: surface(-half, half, 0.12 - order * 0.004), mat: "road" },
       { geo: surface(half, half + 1.2, 0.07, onGround), mat: "gravel" },
       { geo: surface(-half - 1.2, -half, 0.07, onGround), mat: "gravel" },
     );
@@ -1931,7 +1946,9 @@ function harbour(props: Props): Part[] {
   const parts: Part[] = [
     // The quay wall and the paved quay and plaza.
     { geo: box(256, 11.4, 1.6), mat: "stone", at: [0, level - 5.7, quayZ - 0.6] },
-    { geo: box(240, 0.3, 66), mat: "paving", at: [0, level + 0.12, -306] },
+    // Paved as far back as the waterfront's buildings, edged by a kerb; behind it grass and a row of palms (below).
+    { geo: box(232, 0.3, 58), mat: "paving", at: [0, level + 0.12, -310] },
+    { geo: box(232, 0.4, 0.6), mat: "stone", at: [0, level + 0.15, -281] },
     { geo: box(250, 0.35, 1.2), mat: "stone", at: [0, level + 0.18, quayZ + 0.1] }, // the quay's coping stones
   ];
   // The main pier: a stone body to the basin floor, paved, a coping, a timber rubbing beam on the berth face.
@@ -2189,8 +2206,7 @@ function plantWild(t: Terrain, seed: number, props: Props) {
       const sc = lo + (hi - lo) * hash(k, 3, s0);
       out.push(
         new Matrix4().compose(
-          // Standing at the canopy's edge where there is forest, so the plant is not buried in the canopy surface.
-          new Vector3(x, y - 0.1 + forest * canopyAt(x, z) * 0.8, z),
+          new Vector3(x, y - 0.1, z),
           new Quaternion().setFromEuler(
             new Euler(
               (hash(k, 5, s0) - 0.5) * 0.12,
@@ -2240,32 +2256,104 @@ function districtView(t: Terrain, d: District): Terrain {
   };
 }
 
-/** Model trees from scattered places: the model at each, a real height, standing at the canopy's edge. */
-function plantModels(
-  t: Terrain,
-  placed: Trees,
-  model: "palm" | "sakura",
-  seed: number,
-  canopy: number,
-  out: Matrix4[],
-) {
+/** Model trees from scattered places: the model at each, at a real height. */
+function plantModels(placed: Trees, model: "palm" | "sakura", seed: number, out: Matrix4[]) {
   const [lo, hi] = model === "palm" ? [11, 18] : [8, 12];
   const pos = new Vector3();
   const rot = new Quaternion();
   const scale = new Vector3();
   placed.matrices.forEach((m, k) => {
     m.decompose(pos, rot, scale);
-    const y = pos.y + t.forest(pos.x, pos.z) * canopy * 0.75;
     out.push(
-      place(model, pos.x, y, pos.z, hash(k, 42, seed) * Math.PI * 2, lo + (hi - lo) * hash(k, 41, seed)),
+      place(model, pos.x, pos.y, pos.z, hash(k, 42, seed) * Math.PI * 2, lo + (hi - lo) * hash(k, 41, seed)),
     );
   });
 }
 
-/** Canopy height (m) over the island: low dry scrub round the motorsport district, full forest elsewhere. */
+/** The forest's height (m) over the island: low dry scrub round the motorsport district, full forest elsewhere. */
 function canopyAt(x: number, z: number) {
   const apex = island.districts.find((d) => d.theme === "motorsport")!;
   return 15 - 11 * smooth(apex.radius * 1.5, apex.radius * 0.9, Math.hypot(x - apex.at[0], z - apex.at[1]));
+}
+
+/** The forest's species (Poly Haven, CC0; ASSETS.md), each drawn as impostors (assets-src/scripts/bake-impostor.py). */
+export const FOREST_SPECIES = [
+  "island_tree_01",
+  "island_tree_02",
+  "island_tree_03",
+  "tree_small_02",
+  "fir_tree_01_a",
+  "fir_tree_01_b",
+  "fir_tree_01_c",
+] as const;
+export type ForestSpecies = (typeof FOREST_SPECIES)[number];
+
+/** Each species: its model's height in its own units, and the height (m) it grows to on the island, low to high. */
+const FOREST: Record<ForestSpecies, { model: number; grows: [number, number] }> = {
+  island_tree_01: { model: 5.0, grows: [10, 15] }, // tall, round-crowned broadleaf
+  island_tree_02: { model: 3.39, grows: [8, 12] }, // spreading, windswept
+  island_tree_03: { model: 2.6, grows: [6, 9] }, // low and many-stemmed
+  tree_small_02: { model: 4.53, grows: [6, 10] }, // slender young growth
+  // The conifers of the upper slopes: Fir Tree 01's three trees, each baked on its own.
+  fir_tree_01_a: { model: 18.93, grows: [14, 20] },
+  fir_tree_01_b: { model: 14.06, grows: [11, 16] },
+  fir_tree_01_c: { model: 14.52, grows: [11, 16] },
+};
+
+/**
+ * The forest (owner, 2026-11-01: real trees of several species, varied in height and spacing, natural clusters and
+ * clearings, not one canopy model repeated): one tree per cell of a jittered 6.5 m grid, kept with the forest's density
+ * there and thinned by large-scale noise into clumps with glades between; never on built ground (only into its soft
+ * margins). The species follows the ground: firs take over up the mountain (from about 70 m, all of it above 130 m);
+ * slender young trees at the forest's edges; elsewhere broadleaf stands, each held by one species over a few hundred
+ * metres, as woods grow. Heights follow the species and the forest there (low scrub round the circuit).
+ */
+function plantForest(t: Terrain, seed: number) {
+  const out = Object.fromEntries(FOREST_SPECIES.map((k) => [k, [] as Matrix4[]])) as Record<
+    ForestSpecies,
+    Matrix4[]
+  >;
+  const step = 6.5;
+  const n = Math.ceil((t.radius * 1.1) / step);
+  for (let j = -n; j <= n; j++)
+    for (let i = -n; i <= n; i++) {
+      const x = (i + (hash(i, j, seed + 501) - 0.5) * 0.9) * step;
+      const z = (j + (hash(i, j, seed + 502) - 0.5) * 0.9) * step;
+      const f = t.forest(x, z);
+      const y = t.height(x, z);
+      // Into the soft margins of built ground (a district's grounds, road verges), where the forest thins out; never
+      // down at the waterline (the forest's grid is interpolated just above the beach).
+      if (f < 0.05 || y < 3 || t.built(x, z) > 0.3) continue;
+      const clumps = smooth(-0.55, -0.1, fbm(x / 45, z / 45, seed + 503, 3));
+      if (hash(i, j, seed + 504) > Math.sqrt(f) * clumps) continue;
+      const alpine = smooth(70, 130, y);
+      const edge = smooth(0.5, 0.12, f) * 0.55;
+      const stand = fbm(x / 80, z / 80, seed + 507, 2);
+      const r = hash(i, j, seed + 508);
+      const species: ForestSpecies =
+        r < alpine
+          ? (["fir_tree_01_a", "fir_tree_01_b", "fir_tree_01_c"] as const)[
+              Math.floor(hash(i, j, seed + 509) * 3)
+            ]
+          : r < alpine + (1 - alpine) * edge
+            ? "tree_small_02"
+            : stand < -0.18
+              ? "island_tree_03"
+              : stand < 0.2
+                ? "island_tree_01"
+                : "island_tree_02";
+      const { model, grows } = FOREST[species];
+      const h = (grows[0] + (grows[1] - grows[0]) * hash(i, j, seed + 505)) * (canopyAt(x, z) / 15);
+      const s = h / model;
+      out[species].push(
+        new Matrix4().compose(
+          new Vector3(x, y - 0.3, z),
+          new Quaternion().setFromEuler(new Euler(0, hash(i, j, seed + 506) * Math.PI * 2, 0)),
+          new Vector3(s, s, s),
+        ),
+      );
+    }
+  return out;
 }
 
 /**
@@ -2294,14 +2382,28 @@ export function buildProjectIsland() {
     FLORA[d.theme].forEach((f, i) => {
       const s = SEEDS[d.theme] + 100 * (i + 1) + di;
       const placed = scatter(view, s, f.count, f.species, f.tones, f.inBuilt);
-      if (f.model) plantModels(view, placed, f.model, s, canopyAt(...d.at), local[f.model]);
+      if (f.model) plantModels(placed, f.model, s, local[f.model]);
       else trees.push({ ...placed, matrices: placed.matrices.map((m) => frame.clone().multiply(m)) });
     });
     for (const m of MODEL_NAMES) for (const p of local[m]) props[m].push(frame.clone().multiply(p));
   });
   plantWild(t, seed, props);
   parts.push(...harbour(props));
-  for (const road of made.roads) parts.push(...wayParts(road, made.graded));
+  // Palms along the grass behind the harbour's paving (a seafront promenade), clear of the roads leaving it.
+  for (let x = -105; x <= 105; x += 15) {
+    if (WAYS.some((w) => nearestOn(w.points, x, -276).d < 14)) continue;
+    props.palm.push(
+      place(
+        "palm",
+        x,
+        t.height(x, -276) - 0.1,
+        -276,
+        hash(x, 3, seed) * Math.PI * 2,
+        11 + 3 * hash(x, 4, seed),
+      ),
+    );
+  }
+  made.roads.forEach((road, k) => parts.push(...wayParts(road, made.graded, k)));
   // The viewpoint at the top of the spur footpath: a timber deck with a rail, looking out over the harbour.
   const [vx, vz] = [-46, 50];
   const vy = t.height(vx, vz);
@@ -2314,6 +2416,8 @@ export function buildProjectIsland() {
     parts.push({ geo: box(w, 1.1, d), mat: "darkwood", at: [vx + dx, vy + 1.3, vz + dz] });
   rocks(t, seed, props, 260);
   return {
+    /** The forest's trees by species (impostors, scene/ports/impostor.ts): place, turn and scale from the model. */
+    forest: plantForest(t, seed),
     terrain: t,
     /** The top of whatever stands on the ground there: the canopy where there is forest (for the orbit camera). */
     surface: (x: number, z: number) => t.height(x, z) + t.forest(x, z) * canopyAt(x, z),

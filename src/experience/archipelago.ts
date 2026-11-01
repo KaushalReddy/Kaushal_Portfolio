@@ -88,6 +88,8 @@ export type Focus = {
   centre: Vector3;
   radius: number;
   view: { az: number; el: number; dist: number };
+  /** A second composition the visitor can switch to (the island's top view). */
+  alt?: { label: string; view: { az: number; el: number; dist: number } };
   limits: { minDist: number; maxDist: number; minEl: number; maxEl: number };
 };
 
@@ -98,42 +100,49 @@ function fromHarbour(centre: Vector3) {
 }
 
 /**
- * The whole island: an oblique view from over the harbour, found by a short search for the nearest distance at which
- * the coast all round is on screen (`aspect`: width / height; narrow screens step further back).
+ * The whole island (owner, 2026-11-01: a more oblique three-quarter view, so the terrain's depth and the architecture
+ * read; the earlier, steeper view from over the harbour stays one click away as the top view). Each is found by a short
+ * search for the nearest distance at which the coast all round is on screen (`aspect`: width / height; narrow screens
+ * step further back).
  */
 export function islandFocus(aspect = 16 / 9): Focus {
   const r = island.radius;
   const centre = islandPoint(0, 30, -40);
-  const az = fromHarbour(centre);
-  const el = 0.62;
+  const harbourSide = fromHarbour(centre);
   const cam = new PerspectiveCamera(screenFovOf(AERIAL_FOV, aspect), aspect, 1, 20000);
   const ring = Array.from({ length: 16 }, (_, i) => {
     const a = (i / 16) * Math.PI * 2;
     return islandPoint(Math.cos(a) * r * 0.95, 0, Math.sin(a) * r * 0.95);
   });
-  let dist = r;
-  for (; dist < r * 8; dist *= 1.04) {
-    const h = Math.cos(el) * dist;
-    cam.position.set(
-      centre.x + Math.sin(az) * h,
-      centre.y + Math.sin(el) * dist,
-      centre.z + Math.cos(az) * h,
-    );
-    cam.lookAt(centre);
-    cam.updateMatrixWorld();
-    if (
-      ring.every((p) => {
-        const q = p.clone().project(cam);
-        return Math.abs(q.x) < 0.95 && Math.abs(q.y) < 0.85;
-      })
-    )
-      break;
-  }
+  const fit = (az: number, el: number) => {
+    let dist = r;
+    for (; dist < r * 8; dist *= 1.04) {
+      const h = Math.cos(el) * dist;
+      cam.position.set(
+        centre.x + Math.sin(az) * h,
+        centre.y + Math.sin(el) * dist,
+        centre.z + Math.cos(az) * h,
+      );
+      cam.lookAt(centre);
+      cam.updateMatrixWorld();
+      if (
+        ring.every((p) => {
+          const q = p.clone().project(cam);
+          return Math.abs(q.x) < 0.95 && Math.abs(q.y) < 0.85;
+        })
+      )
+        break;
+    }
+    return { az, el, dist };
+  };
+  const view = fit(harbourSide + 0.5, 0.4);
+  const top = fit(harbourSide, 0.62);
   return {
     centre,
     radius: r,
-    view: { az, el, dist },
-    limits: { minDist: r * 0.55, maxDist: dist * 1.6, minEl: 0.18, maxEl: 1.35 },
+    view,
+    alt: { label: "Top view", view: top },
+    limits: { minDist: r * 0.55, maxDist: Math.max(view.dist, top.dist) * 1.6, minEl: 0.18, maxEl: 1.35 },
   };
 }
 

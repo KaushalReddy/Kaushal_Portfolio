@@ -7,8 +7,17 @@ import type { Focus } from "./archipelago";
 // never inside the ground or the canopy under it. Pure: scene/ports/IslandOrbit applies it each frame through the
 // camera rig. Nothing here moves the ship.
 
-/** Pending input from the visitor, consumed each frame: azimuth and elevation steps (rad) and a zoom factor. */
-export const orbitInput = { az: 0, el: 0, zoom: 1, reset: false };
+/**
+ * Pending input from the visitor, consumed each frame: azimuth and elevation steps (rad), a zoom factor, a reset to the
+ * focus's default view, or another view to ease to (the focus's alternative).
+ */
+export const orbitInput = {
+  az: 0,
+  el: 0,
+  zoom: 1,
+  reset: false,
+  view: null as { az: number; el: number; dist: number } | null,
+};
 
 /** The orbit's state: its focus, current and target view. */
 export const islandOrbit = {
@@ -24,7 +33,7 @@ export const islandOrbit = {
 export function beginOrbit(focus: Focus) {
   Object.assign(islandOrbit, { active: true, focus, ...focus.view });
   Object.assign(islandOrbit.target, focus.view); // the same object: a tween on it (a checkpoint's drift) keeps working
-  Object.assign(orbitInput, { az: 0, el: 0, zoom: 1, reset: false });
+  Object.assign(orbitInput, { az: 0, el: 0, zoom: 1, reset: false, view: null });
 }
 
 export function endOrbit() {
@@ -45,10 +54,11 @@ export function stepOrbit(
   const f = o.focus!;
   const lim = f.limits;
   if (orbitInput.reset) Object.assign(o.target, f.view);
+  if (orbitInput.view) Object.assign(o.target, orbitInput.view);
   o.target.az += orbitInput.az;
   o.target.el = MathUtils.clamp(o.target.el + orbitInput.el, lim.minEl, lim.maxEl);
   o.target.dist = MathUtils.clamp(o.target.dist * orbitInput.zoom, lim.minDist, lim.maxDist);
-  Object.assign(orbitInput, { az: 0, el: 0, zoom: 1, reset: false });
+  Object.assign(orbitInput, { az: 0, el: 0, zoom: 1, reset: false, view: null });
   // Shortest way round to the target azimuth, eased; elevation and distance eased.
   const k = 1 - Math.exp(-8 * Math.min(dt, 0.1));
   o.az += Math.atan2(Math.sin(o.target.az - o.az), Math.cos(o.target.az - o.az)) * k;

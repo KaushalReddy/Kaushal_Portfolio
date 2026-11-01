@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useTexture } from "@react-three/drei";
+import { useKTX2, useTexture } from "@react-three/drei";
 import {
   Color,
   InstancedMesh,
@@ -10,6 +10,9 @@ import {
   Mesh,
   MeshStandardMaterial,
   Matrix4,
+  NoColorSpace,
+  PlaneGeometry,
+  type ShaderMaterial,
   type BufferGeometry,
   type Material,
   type Object3D,
@@ -25,7 +28,22 @@ import { ISLAND, islandPoint, worldToIsland } from "@/experience/archipelago";
 import { bleed } from "../bleed";
 import { SUN } from "../environment/sky";
 import { useShipGLTF } from "../ship/gltf";
-import { MODEL_NAMES, buildProjectIsland, groundTones, type ModelName } from "./islands";
+import {
+  FOREST_SPECIES,
+  MODEL_NAMES,
+  buildProjectIsland,
+  groundTones,
+  type ForestSpecies,
+  type ModelName,
+} from "./islands";
+import { impostorMaterial, type ImpostorMeta } from "./impostor";
+import islandTree01 from "./trees/island_tree_01.json";
+import islandTree02 from "./trees/island_tree_02.json";
+import islandTree03 from "./trees/island_tree_03.json";
+import treeSmall02 from "./trees/tree_small_02.json";
+import firTree01a from "./trees/fir_tree_01_a.json";
+import firTree01b from "./trees/fir_tree_01_b.json";
+import firTree01c from "./trees/fir_tree_01_c.json";
 import { heights, surface } from "./sampler";
 import { bakeShore } from "./shore";
 
@@ -49,6 +67,31 @@ const GROUND_TEXTURES = ["sand", "rock", "grass"].map(
   (k) =>
     `/textures/islands/${{ sand: "aerial_beach_01", rock: "aerial_rocks_02", grass: "aerial_grass_rock" }[k]}_diff_1k.jpg`,
 );
+/** Each forest species' impostor views (assets-src/scripts/bake-impostor.py): its sphere and view grid. */
+const TREE_META: Record<ForestSpecies, ImpostorMeta> = {
+  island_tree_01: islandTree01,
+  island_tree_02: islandTree02,
+  island_tree_03: islandTree03,
+  tree_small_02: treeSmall02,
+  fir_tree_01_a: firTree01a,
+  fir_tree_01_b: firTree01b,
+  fir_tree_01_c: firTree01c,
+};
+/** A tint per species: the three Island Trees share one olive leaf texture, so each is shifted a little apart. */
+const TREE_TINT: Record<ForestSpecies, Color> = {
+  island_tree_01: new Color(0.78, 1.0, 0.7),
+  island_tree_02: new Color(0.88, 1.0, 0.68),
+  island_tree_03: new Color(0.7, 0.94, 0.68),
+  tree_small_02: new Color(1, 1, 1),
+  fir_tree_01_a: new Color(1, 1, 1),
+  fir_tree_01_b: new Color(1, 1, 1),
+  fir_tree_01_c: new Color(1, 1, 1),
+};
+/** Each species' atlases (KTX2), albedo with coverage then two-channel normals. */
+const FOREST_TEXTURES = FOREST_SPECIES.flatMap((k) => [
+  `/textures/islands/trees/${k}_color.ktx2`,
+  `/textures/islands/trees/${k}_normal.ktx2`,
+]);
 /** Each texture's tile size on the ground (m): about its real-world size. */
 const TILE = { sand: 30, rock: 32, grass: 18 };
 
@@ -111,25 +154,12 @@ function groundMaterial(maps: Texture[], tones: ReturnType<typeof groundTones>) 
           b /= b.x + b.y + b.z;
           return texture2D(t, p.zy / s).rgb * b.x + texture2D(t, p.xz / s).rgb * b.y + texture2D(t, p.xy / s).rgb * b.z;
         }
-        // Tree crowns from above: the nearest crown centre in a jittered 3.2 m grid, its offset and its own tone.
+        // The forest floor under the trees: shaded leaf litter and undergrowth, mottled at the scale of the crowns.
         vec3 canopy(vec2 p) {
-          vec2 c = p / 3.2, i = floor(c), f = fract(c);
-          float best = 9.0; vec2 off = vec2(0.0); float tone = 0.0;
-          for (int y = -1; y <= 1; y++)
-            for (int x = -1; x <= 1; x++) {
-              vec2 g = vec2(float(x), float(y));
-              vec2 o = g + vec2(gHash(i + g), gHash(i + g + 17.0)) * 0.8 + 0.1 - f;
-              float d = dot(o, o);
-              if (d < best) { best = d; off = -o; tone = gHash(i + g + 41.0); }
-            }
-          float r = sqrt(best);
-          vec3 dome = normalize(vec3(off.x * 1.4, 1.0, off.y * 1.4)); // the crown's rounded top
-          float lit = 0.55 + 0.6 * max(0.0, dot(dome, normalize(uSun)));
-          float gap = 1.0 - 0.6 * smoothstep(0.42, 0.78, r); // shade between crowns
-          vec3 col = mix(uCanopyA, uCanopyB, tone * 0.7 + gNoise(p * 0.02) * 0.3);
-          // Leaf clumps inside each crown: the grass photograph's light and shade at a small scale.
-          float leaf = dot(texture2D(tGrass, p / 2.3 + tone * 7.0).rgb, vec3(0.33));
-          return col * lit * gap * (0.55 + 1.1 * leaf);
+          float litter = dot(texture2D(tGrass, p / 7.0).rgb, vec3(0.33));
+          float mottle = gNoise(p * 0.14) * 0.6 + gNoise(p * 0.5) * 0.4;
+          vec3 col = mix(uCanopyA, vec3(0.12, 0.1, 0.06), 0.3 + 0.3 * gNoise(p * 0.03));
+          return col * (0.45 + 0.6 * litter) * (0.7 + 0.45 * mottle); // shaded: gaps between crowns read as shade
         }`,
       )
       .replace(
@@ -150,12 +180,14 @@ function groundMaterial(maps: Texture[], tones: ReturnType<typeof groundTones>) 
         if (rockW > 0.003) natural += tri(tRock, vGround, gn, ${TILE.rock.toFixed(1)}) * 0.7 * rockW;
         if (grassW > 0.003) {
           float field = gNoise(w * 0.006) * 0.6 + gNoise(w * 0.021) * 0.4; // dry to lush across fields and slopes
-          vec3 g = tex2(tGrass, w / ${TILE.grass.toFixed(1)}) * uGrassTint * 1.2;
-          natural += g * mix(vec3(1.08, 1.0, 0.82), vec3(0.82, 0.96, 0.8), field) * grassW;
+          vec3 g = tex2(tGrass, w / ${TILE.grass.toFixed(1)}) * uGrassTint * 0.95;
+          natural += g * mix(vec3(1.05, 0.98, 0.78), vec3(0.74, 0.86, 0.68), field) * grassW;
         }
         if (canopyW > 0.003) natural += canopy(w) * canopyW;
         natural = sum > 0.0001 ? natural / sum * (1.0 - built) : vec3(0.0);
-        diffuseColor.rgb = natural + diffuseColor.rgb * built * (0.9 + 0.15 * gNoise(w * 0.05));`,
+        // Built ground: its own colour with the grass photograph's light and shade (lawns read as grass, not paint).
+        float lawn = dot(tex2(tGrass, w / ${TILE.grass.toFixed(1)}).rgb, vec3(0.33));
+        diffuseColor.rgb = natural + diffuseColor.rgb * built * (0.7 + 0.75 * lawn) * (0.9 + 0.15 * gNoise(w * 0.05));`,
       );
   };
   return m;
@@ -241,8 +273,30 @@ function byCell<T>(items: T[], at: (item: T) => Matrix4) {
 }
 
 /** One model's instances in one cell: an instanced mesh per part of the model. */
-function PlacedCell({ parts, placements }: { parts: ReturnType<typeof partsOf>; placements: Matrix4[] }) {
+function PlacedCell({
+  parts,
+  placements,
+  range,
+}: {
+  parts: ReturnType<typeof partsOf>;
+  placements: Matrix4[];
+  range?: number;
+}) {
   const refs = useRef<(InstancedMesh | null)[]>([]);
+  const cell = useRef<Group>(null);
+  // The cell's middle (island-local), for its draw range.
+  const middle = useMemo(
+    () =>
+      placements
+        .reduce((v, p) => v.add(new Vector3().setFromMatrixPosition(p)), new Vector3())
+        .divideScalar(Math.max(1, placements.length)),
+    [placements],
+  );
+  useFrame(({ camera }) => {
+    if (!range || !cell.current) return;
+    point.copy(middle).applyMatrix4(cell.current.matrixWorld);
+    cell.current.visible = camera.position.distanceTo(point) < range + CELL * 0.7;
+  });
   useLayoutEffect(() => {
     const m = new Matrix4();
     parts.forEach((part, k) => {
@@ -254,7 +308,7 @@ function PlacedCell({ parts, placements }: { parts: ReturnType<typeof partsOf>; 
     });
   }, [parts, placements]);
   return (
-    <>
+    <group ref={cell}>
       {parts.map((part, k) => (
         <instancedMesh
           key={k}
@@ -263,9 +317,23 @@ function PlacedCell({ parts, placements }: { parts: ReturnType<typeof partsOf>; 
           raycast={() => {}}
         />
       ))}
-    </>
+    </group>
   );
 }
+
+/**
+ * Draw ranges (m from the camera to a cell's edge) for small models: from the island overview (≈ 1 km out) shrubs,
+ * ferns, ground cover and rope coils are a pixel or two, carried by the forest floor and the trees, yet were most of the
+ * detail layer's 3,000 instances and 2 M triangles. They still draw in every district and close view.
+ */
+const RANGE: Partial<Record<ModelName, number>> = {
+  shrub: 380,
+  fern: 300,
+  cover: 380,
+  ropecoil: 250,
+  dinghy: 500,
+  boulder: 700,
+};
 
 /** A model's instances at `placements` (island-local transforms), cell by cell. */
 function Placed({
@@ -297,7 +365,7 @@ function Placed({
   return (
     <>
       {cells.map((c, i) => (
-        <PlacedCell key={i} parts={c.parts} placements={c.placements} />
+        <PlacedCell key={i} parts={c.parts} placements={c.placements} range={RANGE[name]} />
       ))}
     </>
   );
@@ -322,6 +390,25 @@ function TreeCell({ trees }: { trees: { geometry: BufferGeometry; matrices: Matr
       <meshStandardMaterial roughness={0.9} />
     </instancedMesh>
   );
+}
+
+/** One quad, drawn facing the camera by the impostor shader. */
+const QUAD = new PlaneGeometry(1, 1);
+/** How far (m) a tree's quad reaches from its ground point: the culling bounds grow by it. */
+const CROWN_REACH = 30;
+
+/** The forest's trees in one map cell: one instanced draw of impostor quads (scene/ports/impostor.ts). */
+function ForestCell({ matrices, material }: { matrices: Matrix4[]; material: ShaderMaterial }) {
+  const ref = useRef<InstancedMesh>(null);
+  useLayoutEffect(() => {
+    const mesh = ref.current;
+    if (!mesh) return;
+    matrices.forEach((m, j) => mesh.setMatrixAt(j, m));
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    mesh.boundingSphere!.radius += CROWN_REACH;
+  }, [matrices]);
+  return <instancedMesh ref={ref} args={[QUAD, material, matrices.length]} raycast={() => {}} />;
 }
 
 /**
@@ -408,6 +495,23 @@ export function Archipelago() {
     lod.addLevel(far, FAR);
     return lod;
   }, [built, terrainMaterial]);
+  const treeMaps = useKTX2(FOREST_TEXTURES, "/basis/");
+  const forestMaterials = useMemo(() => {
+    treeMaps.forEach((x, i) => {
+      x.colorSpace = i % 2 === 0 ? SRGBColorSpace : NoColorSpace;
+      x.anisotropy = 4;
+    });
+    return FOREST_SPECIES.map((k, i) =>
+      impostorMaterial(treeMaps[2 * i], treeMaps[2 * i + 1], TREE_META[k], TREE_TINT[k]),
+    );
+  }, [treeMaps]);
+  const forestCells = useMemo(
+    () =>
+      FOREST_SPECIES.flatMap((k, i) =>
+        byCell(built.forest[k], (m) => m).map((matrices) => ({ matrices, material: forestMaterials[i] })),
+      ),
+    [built, forestMaterials],
+  );
   const group = useRef<Group>(null);
   const detail = useRef<Group>(null);
   const treeCells = useMemo(
@@ -455,6 +559,9 @@ export function Archipelago() {
       <group ref={detail}>
         {treeCells.map((trees, k) => (
           <TreeCell key={k} trees={trees} />
+        ))}
+        {forestCells.map(({ matrices, material }, k) => (
+          <ForestCell key={k} matrices={matrices} material={material} />
         ))}
         {DETAIL.map((m) => (
           <Placed key={m} name={m} placements={built.props[m]} variants={VARIANTS.has(m)} />
