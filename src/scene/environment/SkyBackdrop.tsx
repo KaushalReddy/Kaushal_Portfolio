@@ -16,14 +16,17 @@ import {
   Vector2,
 } from "three";
 import { profileOf, useExp } from "@/experience/store";
-import { BAND_DEG, SKY_BAND, SKY_YAW, ZENITH_FILL } from "./sky";
+import { BAND_DEG, HORIZON_FILL, SKY_BAND, SKY_YAW, ZENITH_FILL } from "./sky";
 
 // Static photographed sky: the sharp LDR band (horizon to 45°) on a dome, sampled with the same rotation as the HDR environment.
+// The dome is centred on the camera wherever it is (a sky at infinity: no parallax, never seen from outside). It used to
+// sit at the world origin with a 1 km radius, so the island's orbit camera (0.7–2 km from the origin) was outside it:
+// most directions then showed the bare clear colour behind a hard edge, the dome's silhouette (owner, 2026-11-01).
 const vertexShader = /* glsl */ `
   varying vec3 vDir;
   void main() {
-    vDir = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;
-    gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
+    vDir = position;
+    gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition + position, 1.0);
     gl_Position.z = gl_Position.w; // always at the far plane
   }
 `;
@@ -32,7 +35,7 @@ const fragmentShader = /* glsl */ `
   uniform sampler2D uBand;
   uniform mat3 uRot;      // world → photo direction (transpose of the sky yaw), as three does for envMapRotation
   uniform vec2 uRange;    // band bottom/top elevation, radians
-  uniform vec3 uZenith;
+  uniform vec3 uZenith, uHorizon;
   varying vec3 vDir;
   void main() {
     vec3 d = uRot * normalize(vDir);
@@ -44,7 +47,14 @@ const fragmentShader = /* glsl */ `
     // Above the band: its own top row, fading into the measured top colour so the zenith has no seam or pinch.
     col = mix(col, uZenith, smoothstep(uRange.y, uRange.y + 0.45, el));
     // Just above the horizon the photo eases into its own horizon row (the colour the sea dissolves into): a soft band.
-    vec3 hrow = texture2D(uBand, vec2(uv.x, (radians(0.6) - uRange.x) / (uRange.y - uRange.x))).rgb;
+    // Averaged over ±4° round, as the sea's horizon colour is (Ocean.tsx horizonColor), so the two meet seamlessly.
+    float hv = (radians(0.6) - uRange.x) / (uRange.y - uRange.x);
+    vec3 hrow = vec3(0.0);
+    for (int i = -2; i <= 2; i++) hrow += texture2D(uBand, vec2(uv.x + float(i) * 0.0056, hv)).rgb;
+    hrow /= 5.0;
+    // Below the horizon (seen past the sea's far edge from high up, over the island) that row stretched down would
+    // streak: it settles into the row's average colour instead.
+    hrow = mix(uHorizon, hrow, smoothstep(radians(-1.5), radians(0.6), el));
     col = mix(hrow, col, smoothstep(radians(0.6), radians(1.8), el));
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
@@ -74,6 +84,7 @@ export function SkyBackdrop() {
         uRot: { value: rot },
         uRange: { value: new Vector2(MathUtils.degToRad(BAND_DEG.bottom), MathUtils.degToRad(BAND_DEG.top)) },
         uZenith: { value: new Color(ZENITH_FILL) },
+        uHorizon: { value: new Color(HORIZON_FILL) },
       },
       side: BackSide,
       depthWrite: false,

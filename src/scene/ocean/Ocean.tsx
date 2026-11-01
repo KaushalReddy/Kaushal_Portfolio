@@ -257,11 +257,15 @@ const fragmentPars = /* glsl */ `
     return dz > 0.0 ? length(vec2(max(abs(p.x) - hw, 0.0), dz)) : abs(p.x) - hw;
   }
 
-  // The photographed sky just above the horizon in this view direction: what the far sea dissolves into.
+  // The photographed sky just above the horizon in this view direction: what the far sea dissolves into. Averaged over
+  // ±4° round (as the sky dome's horizon is): seen from high above, as over the island, the far sea fills much of the
+  // screen and one texel per direction drew each cloud on the horizon down it as a vertical streak.
   vec3 horizonColor(vec3 dir) {
     vec3 d = uSkyRot * normalize(vec3(dir.x, 0.0, dir.z));
     vec2 uv = vec2(atan(d.z, d.x) / 6.28318530718 + 0.5, (radians(0.6) - uBandRange.x) / (uBandRange.y - uBandRange.x));
-    return texture2D(uBand, uv).rgb; // sRGB texture: the sampler decodes to linear
+    vec3 c = vec3(0.0);
+    for (int i = -2; i <= 2; i++) c += texture2D(uBand, uv + vec2(float(i) * 0.0056, 0.0)).rgb; // sRGB: decoded to linear
+    return c / 5.0;
   }
   vec3 softClip(vec3 x) { return mix(x, 0.8 + 0.2 * (1.0 - exp(-(x - 0.8) / 0.2)), step(0.8, x)); }
 
