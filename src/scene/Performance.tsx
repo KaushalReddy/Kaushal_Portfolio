@@ -14,8 +14,11 @@ import { useExp } from "@/experience/store";
 import { oceanStatus, oceanWarmupScene } from "./ocean/Ocean";
 import { bleed } from "./bleed";
 
-/** Last measured frame rate (written once a second by the governor; read by the dev overlay). */
-export const perfStats = { fps: 0 };
+/**
+ * Frame telemetry for the dev overlay: the last full 1 s window's frame rate (null until one exists, and again after a
+ * gap restarts the window, so no stale or placeholder 0 is shown), the last frame's time and a lost WebGL context.
+ */
+export const perfStats = { fps: null as number | null, lastFrame: 0, contextLost: false };
 
 /**
  * Compiles every shader before arrival (the scene, both ocean models and their fade copies; the FFT passes compile
@@ -57,11 +60,23 @@ const MAX_HOLD_SECONDS = 20;
 
 /** Samples the frame rate once a second and walks the quality ladder (quality.ts). Off when a step is pinned. */
 export function Governor() {
+  const canvas = useThree((s) => s.gl.domElement);
+  useEffect(() => {
+    const lost = () => (perfStats.contextLost = true);
+    const restored = () => (perfStats.contextLost = false);
+    canvas.addEventListener("webglcontextlost", lost);
+    canvas.addEventListener("webglcontextrestored", restored);
+    return () => {
+      canvas.removeEventListener("webglcontextlost", lost);
+      canvas.removeEventListener("webglcontextrestored", restored);
+    };
+  }, [canvas]);
   const governor = useRef<QualityGovernor | null>(null);
   const window = useRef({ frames: 0, start: 0, last: 0, lowSince: -1 });
 
   useFrame(() => {
     const now = performance.now() / 1000;
+    perfStats.lastFrame = now;
     const store = useExp.getState();
     const w = window.current;
     if (store.state.name === "loading") return;
@@ -74,6 +89,7 @@ export function Governor() {
     if (now - w.last > 0.5) {
       g.settle(now);
       Object.assign(w, { frames: 0, start: now });
+      perfStats.fps = null;
     }
     w.last = now;
     w.frames++;
@@ -100,9 +116,19 @@ export function DevOverlay() {
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const id = setInterval(() => {
-      const step = useExp.getState().step;
+      const { step, paused } = useExp.getState();
+      const idle = performance.now() / 1000 - perfStats.lastFrame;
+      const frames = perfStats.contextLost
+        ? "WebGL context lost"
+        : paused
+          ? "paused (tab hidden)"
+          : perfStats.lastFrame && idle > 1
+            ? `stalled ${idle.toFixed(0)} s`
+            : perfStats.fps === null
+              ? "measuring fps…"
+              : `${perfStats.fps.toFixed(0)} fps`;
       if (el.current)
-        el.current.textContent = `quality ${step} · ${STEP_NAMES[step]} · ocean ${oceanStatus.model} · ${perfStats.fps.toFixed(0)} fps${pinnedStep() !== null ? " · pinned" : ""}${bleed.top ? ` · scroll ${Math.round(scrollY)}/${bleed.top}` : ""}`;
+        el.current.textContent = `quality ${step} · ${STEP_NAMES[step]} · ocean ${oceanStatus.model} · ${frames}${pinnedStep() !== null ? " · pinned" : ""}${bleed.top ? ` · scroll ${Math.round(scrollY)}/${bleed.top}` : ""}`;
     }, 500);
     return () => clearInterval(id);
   }, []);

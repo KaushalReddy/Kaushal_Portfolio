@@ -19,7 +19,7 @@ const INTRO_SETTLE_MS = 1500;
 const KEYS = new Set(["ArrowDown", "PageDown", " "]);
 const SCROLLING = new Set(["intro", "sailReveal"]);
 /** States whose reduced-motion variant is a cut under the veil (sailReveal, travel, the projects reveal). */
-const VEILED = new Set(["sailReveal", "travelling", "projectsReveal"]);
+const VEILED = new Set(["sailReveal", "travelling", "docking", "island", "district", "checkpoint"]);
 
 /**
  * Scroll, swipe and keys for the sail reveal (docs/PLAN.md "Scroll interaction"). GSAP Observer listens only at the
@@ -29,6 +29,7 @@ const VEILED = new Set(["sailReveal", "travelling", "projectsReveal"]);
 export function RevealInput() {
   const name = useExp((s) => s.state.name);
   const veil = useRef<HTMLDivElement>(null);
+  const mist = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const input = createRevealInput();
@@ -113,13 +114,23 @@ export function RevealInput() {
   // Reduced motion: the reveal is a cut under this veil (sequences/sailReveal.ts sailRevealCut).
   useAnimationFrame(() => {
     if (veil.current) veil.current.style.opacity = String(revealUi.veil);
+    if (mist.current) mist.current.style.opacity = String(revealUi.mist);
   }, VEILED.has(name));
   return VEILED.has(name) ? (
-    <div
-      ref={veil}
-      aria-hidden
-      style={screenBox}
-      className="pointer-events-none z-20 bg-[#0B3048] opacity-0"
-    />
+    <>
+      <div
+        ref={veil}
+        aria-hidden
+        style={screenBox}
+        className="pointer-events-none z-20 bg-[#0B3048] opacity-0"
+      />
+      {/* The arrival's sea mist (sequences/voyage.ts): pale haze, brightest towards the horizon, not a coloured cut. */}
+      <div
+        ref={mist}
+        aria-hidden
+        style={screenBox}
+        className="pointer-events-none z-20 bg-linear-to-b from-[#E4EEF2] via-[#D6E5EC] to-[#BFD3DD] opacity-0"
+      />
+    </>
   ) : null;
 }

@@ -13,7 +13,10 @@ import { enteringHelm, resetToArrival } from "./sequences/enteringHelm";
 import { resetVoyage } from "./route";
 import { resetReveal, revealEndPose, sailReveal, sailRevealCut } from "./sequences/sailReveal";
 import { journeyShot, journeyShotStill, reel, SHOT_SECONDS } from "./sequences/journey";
-import { projectsReveal, projectsRevealCut } from "./sequences/projects";
+import { arrive, arriveCut } from "./sequences/voyage";
+import { focusOf, toCheckpoint, toDistrict, toFocusCut, toIsland } from "./sequences/explore";
+import { AERIAL_FOV } from "./archipelago";
+import { endOrbit } from "./islandOrbit";
 import { setSail, setSailCut } from "./sequences/setSail";
 import { travel, travelCut } from "./sequences/travel";
 import { resetFollow } from "@/scene/CameraRig";
@@ -145,11 +148,19 @@ export function startDirector(getWheel: () => Object3D | null) {
         reducedMotion() ? journeyShotStill(index) : journeyShot(index, advanceJourney, last),
       );
     }
-    // On to the projects: she sails off as the camera rises to an aerial view; projectSelect then plays nothing, so
-    // nothing moves her there (the run above was cancelled on entering it).
-    if (state.name === "projectsReveal")
-      start("projectsReveal", () => (reducedMotion() ? projectsRevealCut() : projectsReveal()));
-    // Later phases: dock, contact.
+    // On to the projects (owner, 2026-10-30): her one voyage to the island's harbour (or, once she lies there, the
+    // camera alone), then the island, its districts and checkpoints: camera moves only, she never moves again.
+    if (state.name === "docking") start("docking", () => (reducedMotion() ? arriveCut() : arrive()));
+    if (state.name === "island" || state.name === "district" || state.name === "checkpoint") {
+      const s = state;
+      start(s.name, () => {
+        if (reducedMotion()) return toFocusCut(focusOf(s), s.name === "island" ? AERIAL_FOV : 45);
+        if (s.name === "district") return toDistrict(s.id);
+        if (s.name === "checkpoint") return toCheckpoint(s.district, s.id);
+        return toIsland();
+      });
+    } else endOrbit();
+    // Later: the contact scene.
   };
   // Any new state object ends the current run (RESTART, NAVIGATE retargets, SEQ_DONE) before the next one starts.
   const unsubscribe = useExp.subscribe((s, prev) => {

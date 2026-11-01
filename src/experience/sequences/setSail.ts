@@ -2,7 +2,7 @@ import gsap from "gsap";
 import type { Cue } from "@/audio/audio";
 import { sail } from "@/scene/ship/sail";
 import { constellation } from "@/scene/tech/icons";
-import { ROUTE_LENGTH, voyage } from "../route";
+import { ROUTE_LENGTH, onRoute, voyage } from "../route";
 import { revealUi } from "./sailReveal";
 
 // The departure (docs/PLAN.md Phase 4, shortened in Phase 5): the wind catches the sail and the tech constellation falls
@@ -27,7 +27,11 @@ export function setSail(play: (cue: Cue) => void) {
       .to(constellation, { depart: 1, duration: ANTICIPATION, ease: "power2.out" }, 0.1)
       // She starts sailing at the click (owner, 2026-10-29), gathering way from rest; the film's first shot carries
       // straight on from the speed she has reached (sequences/journey.ts).
-      .to(voyage, { u: voyage.u + GATHER / ROUTE_LENGTH, duration: ANTICIPATION, ease: "power2.in" }, 0)
+      .to(
+        voyage,
+        { u: voyage.u + (onRoute() ? GATHER : 0) / ROUTE_LENGTH, duration: ANTICIPATION, ease: "power2.in" },
+        0,
+      )
   );
 }
 

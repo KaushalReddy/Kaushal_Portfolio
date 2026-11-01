@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run && PERF=1 vitest run",
     "e2e": "playwright test",
     "format": "prettier --write .",
     "check": "npm prune && npm ls --all && npm run lint && npm run typecheck && npm test && npm run build"

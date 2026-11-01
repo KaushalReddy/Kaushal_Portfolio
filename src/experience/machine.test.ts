@@ -5,24 +5,38 @@ import { initialState, transition, type ExpEvent, type ExpState } from "./machin
 const done = (seq: ExpState["name"]): ExpEvent => ({ type: "SEQ_DONE", seq, runId: 1 });
 const run = (events: ExpEvent[], from: ExpState = initialState) => events.reduce(transition, from);
 
-test("happy path from loading to the helm, then on from the skills station to contact", () => {
+test("happy path: the helm, Skills, the journey film, the island (arrival, a district, a checkpoint), the contact", () => {
   const atHelm = run([{ type: "LOADED" }, { type: "BEGIN_VOYAGE" }, done("enteringHelm")]);
   expect(atHelm).toEqual({ name: "intro" });
   const skills = run([{ type: "REVEAL_START" }, done("sailReveal")], atHelm);
   expect(skills).toEqual({ name: "techExplore" });
   // The skills station is also reached by navigation from the helm.
   expect(run([{ type: "NAVIGATE", target: "skills" }, done("travelling")], atHelm)).toEqual(skills);
-  const s = run(
-    [
-      { type: "SET_SAIL" },
-      done("departing"), // → voyage
-      { type: "NEXT" },
-      done("docking"), // docking → port
-      { type: "NEXT" },
-      done("contactApproach"), // → contact
-    ],
-    skills,
-  );
+  const film = run([{ type: "SET_SAIL" }, done("departing")], skills);
+  expect(film).toEqual({ name: "voyage", milestone: journey[0].id });
+  // The projects: the one arrival, the island, a district, a checkpoint and back; then on to the contact.
+  const arriving = transition(film, { type: "NAVIGATE", target: "projects" });
+  expect(arriving).toEqual({ name: "docking" });
+  expect(transition(arriving, { type: "NAVIGATE", target: "projects" })).toBe(arriving); // no second arrival
+  expect(transition(arriving, { type: "SELECT", id: "apex-f1" })).toBe(arriving); // nothing to choose under way
+  const isl = transition(arriving, done("docking"));
+  expect(isl).toEqual({ name: "island" });
+  expect(transition(isl, { type: "SELECT", id: "nope" })).toBe(isl);
+  // The harbour: a place to look round, with no checkpoints; Close returns to the island.
+  const harbour = transition(isl, { type: "SELECT", id: "harbour" });
+  expect(harbour).toEqual({ name: "district", id: "harbour" });
+  expect(transition(harbour, { type: "SELECT", id: "race-control" })).toBe(harbour);
+  expect(transition(harbour, { type: "CLOSE" })).toEqual(isl);
+  const district = transition(isl, { type: "SELECT", id: "apex-f1" });
+  expect(district).toEqual({ name: "district", id: "apex-f1" });
+  const cp = transition(district, { type: "SELECT", id: "race-control" });
+  expect(cp).toEqual({ name: "checkpoint", district: "apex-f1", id: "race-control" });
+  expect(transition(cp, { type: "SELECT", id: "pagoda" })).toBe(cp); // another district's landmark: not from here
+  expect(transition(cp, { type: "SELECT", id: "pit-wall" })).toEqual({ ...cp, id: "pit-wall" });
+  expect(transition(cp, { type: "CLOSE" })).toEqual(district);
+  expect(transition(district, { type: "CLOSE" })).toEqual(isl);
+  expect(transition(cp, { type: "NAVIGATE", target: "projects" })).toEqual(isl); // the menu: the overview
+  const s = run([{ type: "NAVIGATE", target: "contact" }, done("travelling")], cp);
   expect(s).toEqual({ name: "contact" });
 });
 
@@ -65,24 +79,19 @@ test("navigation cannot interrupt a cinematic but replaces an in-flight travel t
   expect(transition(retargeted, done("travelling"))).toEqual({ name: "contact" });
 });
 
-test("Projects: one aerial reveal from anywhere (never a passage), then a stationary selector where previews never sail", () => {
+test("Projects: the one arrival from anywhere, then the island, where nothing sails her", () => {
   for (const from of [
     { name: "voyage", milestone: journey.at(-1)!.id },
     { name: "techExplore" },
     { name: "travelling", target: "contact" },
   ] as const) {
-    expect(transition(from, { type: "NAVIGATE", target: "projects" })).toEqual({ name: "projectsReveal" });
+    expect(transition(from, { type: "NAVIGATE", target: "projects" })).toEqual({ name: "docking" });
   }
-  const reveal = { name: "projectsReveal" } as const;
-  expect(transition(reveal, { type: "NAVIGATE", target: "projects" })).toBe(reveal); // runs once
-  const select = transition(reveal, { type: "SEQ_DONE", seq: "projectsReveal", runId: 1 });
-  expect(select).toEqual({ name: "projectSelect" });
-  expect(transition(select, { type: "NAVIGATE", target: "projects" })).toBe(select);
-  const preview = transition(select, { type: "SELECT", id: "apex-f1" });
-  expect(preview).toEqual({ name: "projectSelect", preview: "apex-f1" });
-  for (const e of [{ type: "NEXT" }, { type: "SET_SAIL" }, { type: "SKIP" }] as const)
-    expect(transition(preview, e)).toBe(preview);
-  expect(transition(select, { type: "NAVIGATE", target: "journey" })).toEqual({
+  const isl = { name: "island" } as const;
+  expect(transition(isl, { type: "NAVIGATE", target: "projects" })).toBe(isl);
+  for (const e of [{ type: "NEXT" }, { type: "SET_SAIL" }, { type: "SKIP" }, { type: "CLOSE" }] as const)
+    expect(transition(isl, e)).toBe(isl);
+  expect(transition(isl, { type: "NAVIGATE", target: "journey" })).toEqual({
     name: "travelling",
     target: "journey",
   });

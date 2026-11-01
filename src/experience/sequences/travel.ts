@@ -30,19 +30,24 @@ const atStart = () => voyage.u === 0 && rig.follow === 0 && constellation.depart
 function coastToRest(tl: gsap.core.Timeline) {
   const way = voyage.speed; // m/s, bow first
   if (way < 0.2) return;
+  if (voyage.course && voyage.p >= 1) return; // docked at the island: she lies still for good
   const metres = (way * COAST) / 2;
-  tl.to(voyage, { u: voyage.u + metres / ROUTE_LENGTH, duration: COAST, ease: hermite(2, 0) }, 0);
+  // On the route or on a voyage to an island: along whichever she is following.
+  if (voyage.course)
+    tl.to(voyage, { p: voyage.p + metres / voyage.course.length, duration: COAST, ease: hermite(2, 0) }, 0);
+  else tl.to(voyage, { u: voyage.u + metres / ROUTE_LENGTH, duration: COAST, ease: hermite(2, 0) }, 0);
 }
 
 /**
  * Holds the camera exactly where it is in the follow layer (her heading frame), whatever owned it (a journey shot, the
  * aerial view, the follow view): the transition then moves it from there, with no jump.
  */
-function holdInFollow() {
+export function holdInFollow() {
   captureGlide(); // the current view, in her heading frame
   rig.follow = 1;
   rig.shot = -1;
   rig.hold = null;
+  rig.pull = 0; // the follow view proper (the voyage draws it back itself)
 }
 
 export function travel(target: Station) {

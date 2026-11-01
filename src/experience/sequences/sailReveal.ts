@@ -14,7 +14,7 @@ import { HELM_CAMERA, MAST_CAMERA } from "./cameras";
 // materialises as it does. The ship never moves.
 
 /** DOM-side values the reveal owns: the intro's opacity and, for reduced motion, a veil over the cut (0 … 1). */
-export const revealUi = { intro: 1, veil: 0 };
+export const revealUi = { intro: 1, veil: 0, mist: 0 };
 
 /** Moments on the timeline (seconds at play speed). */
 export const REVEAL_LABELS = {

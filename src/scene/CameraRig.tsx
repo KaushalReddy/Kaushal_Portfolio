@@ -33,6 +33,11 @@ export const rig = {
    */
   shot: -1,
   shotT: 0,
+  /**
+   * 0 … 1 (GSAP's): the follow view drawing back and up over a long passage (the voyage to a project), so the sea opens
+   * out and the destination grows ahead while she stays in view.
+   */
+  pull: 0,
   /** A still pose (her heading frame) the follow layer glides to when there is no shot: the mast view on the way home. */
   hold: null as Shot | null,
   /**
@@ -153,8 +158,11 @@ function followPose(dt: number | null) {
     lag.set(tracked.x, 0, tracked.z).sub(followPos.set(shipPlace.x, 0, shipPlace.z));
     const lx = lag.x * c - lag.z * s;
     const lz = lag.x * s + lag.z * c;
-    local.pos.copy(FOLLOW_CAMERA.offset).add(followPos.set(lx, 0, lz));
-    local.aim.copy(FOLLOW_CAMERA.lookAhead).add(followPos);
+    local.pos
+      .copy(FOLLOW_CAMERA.offset)
+      .multiplyScalar(1 + 1.6 * rig.pull)
+      .add(followPos.set(lx, 40 * rig.pull, lz));
+    local.aim.copy(FOLLOW_CAMERA.lookAhead).add(followPos.set(lx, 0, lz + 220 * rig.pull));
   }
   if (rig.glide < 1) {
     const g = rig.glide;
@@ -179,6 +187,7 @@ function followPose(dt: number | null) {
 /** Back to the arrival: the follow view off and its heading forgotten. */
 export function resetFollow() {
   rig.follow = 0;
+  rig.pull = 0;
   rig.shot = -1;
   rig.hold = null;
   rig.glide = 1;

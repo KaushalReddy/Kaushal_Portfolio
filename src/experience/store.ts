@@ -16,6 +16,8 @@ type ExpStore = {
   /** Asset download progress 0–100 for the loading screen; null until the 3D bundle reports. Never goes backwards. */
   loadProgress: number | null;
   setLoadProgress: (progress: number) => void;
+  /** The project island has loaded and drawn its first frame (it loads in the background after arrival). */
+  islandReady: boolean;
 };
 
 // Read with useExp(selector) in React; read with useExp.getState() inside useFrame to avoid re-renders.
@@ -35,6 +37,7 @@ export const useExp = create<ExpStore>()((set, get) => ({
   loadProgress: null,
   // The loader's total grows as files are discovered, so its raw percentage can dip; the bar must not.
   setLoadProgress: (progress) => set((s) => ({ loadProgress: Math.max(s.loadProgress ?? 0, progress) })),
+  islandReady: false,
 }));
 
 /** The active quality profile (read in useFrame via useExp.getState()). */

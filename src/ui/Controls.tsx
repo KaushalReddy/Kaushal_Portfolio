@@ -7,14 +7,7 @@ import { spin } from "@/scene/controls";
 
 // Sequences that play by themselves offer Skip. The sail reveal does not (owner, 2026-10-25): the visitor's own
 // scroll or swipe drives it, and the Unfurl cue and ↓ keys play it for those who don't swipe.
-const CINEMATIC = new Set([
-  "enteringHelm",
-  "departing",
-  "projectsReveal",
-  "docking",
-  "contactApproach",
-  "travelling",
-]);
+const CINEMATIC = new Set(["enteringHelm", "departing", "docking", "contactApproach", "travelling"]);
 
 const LIVE: Partial<Record<string, string>> = {
   enteringHelm: "Approaching the helm",
@@ -24,15 +17,18 @@ const LIVE: Partial<Record<string, string>> = {
   departing: "Setting sail.",
   voyage: "Under way. Arrived at the journey.",
   travelling: "Changing section.",
-  projectsReveal: "Sailing on to the projects.",
-  projectSelect: "The projects, seen from above. The ship lies at rest.",
-  port: "Arrived at the projects.",
+  docking: "Sailing to the project island.",
+  island:
+    "The ship lies docked at the project island. Choose a district, or drag, scroll or use the arrow keys to look all round.",
+  district: "Exploring a project district. Choose a landmark.",
+  checkpoint: "A project landmark and the feature it stands for.",
   contact: "Arrived at the contact horizon.",
 };
 
 // DOM mirrors of 3D interactions (keyboard, screen readers, tests). data-exp-state exposes the machine state.
 export function Controls() {
   const name = useExp((s) => s.state.name);
+  const islandReady = useExp((s) => s.islandReady);
   const dispatch = useExp((s) => s.dispatch);
   const button =
     "rounded-full border border-white/70 bg-white/75 px-5 py-2.5 text-sm font-semibold text-[#0b2a45] shadow-sm backdrop-blur-md transition hover:bg-white/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b2a45]";
@@ -41,6 +37,7 @@ export function Controls() {
     // The bar spans the width; only its buttons take pointer input, so drags near the bottom still reach the canvas.
     <div
       data-exp-state={name}
+      data-island-ready={islandReady}
       className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--safe-b)+2rem)] z-10 flex justify-center gap-3 px-4 *:pointer-events-auto"
     >
       <p className="sr-only" aria-live="polite">

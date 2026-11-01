@@ -88,7 +88,7 @@ test("lite page has every section and never renders unconfirmed (null) content",
   await expect(page.locator("main")).not.toContainText("undefined");
 });
 
-test("lite credits the CC-BY helm model", async ({ page }) => {
+test("lite credits every CC-BY model", async ({ page }) => {
   await page.goto("/lite");
   const credits = page.locator("footer");
   await expect(credits).toContainText("Ship steering wheel. Helm");
@@ -96,7 +96,9 @@ test("lite credits the CC-BY helm model", async ({ page }) => {
     "href",
     "https://sketchfab.com/aryan_yadav",
   );
-  await expect(credits.getByRole("link", { name: "CC BY 4.0" })).toBeVisible();
+  await expect(credits.getByRole("link", { name: "CC BY 4.0" })).toHaveCount(11);
+  for (const title of ["Japanese Temple", "Japanese Torii Gate", "Sakura Tree 01", "Coconut Palm"])
+    await expect(credits).toContainText(title);
 });
 
 test("Begin Voyage text meets WCAG AA contrast against its own background (worst case: black scene behind)", async ({

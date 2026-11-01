@@ -1,0 +1,11 @@
+Model Information:
+* title:	BOLLARD MOORING
+* source:	https://sketchfab.com/3d-models/bollard-mooring-dd4a62e0ddb74a48abbd4e982541a671
+* author:	Lin14 (https://sketchfab.com/healin324)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "BOLLARD MOORING" (https://sketchfab.com/3d-models/bollard-mooring-dd4a62e0ddb74a48abbd4e982541a671) by Lin14 (https://sketchfab.com/healin324) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
