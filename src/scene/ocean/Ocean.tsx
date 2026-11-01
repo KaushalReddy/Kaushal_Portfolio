@@ -29,6 +29,7 @@ import { DRAFT } from "../ship/buoyancy";
 import { voyage } from "@/experience/route";
 import { shipPlace, shipPose } from "../ship/Ship";
 import { wake } from "../ship/Wake";
+import { shore } from "../ports/shore";
 import { bakeDetail } from "./detail";
 import { OceanFFT, ZERO_TEXTURE, oceanSim } from "./fft";
 import { HULL_SAMPLES, HULL_Z, hullExtent, hullProfile } from "./hull";
@@ -147,6 +148,8 @@ const fragmentPars = /* glsl */ `
   uniform sampler2D uWake; // the ship's wake, drawn top-down round the ship (ship/Wake.tsx)
   uniform vec3 uWakeArea; // its centre x, z and size (m)
   uniform float uWakeOn, uShipSpeed; // read the wake at all; the ship's speed (m/s) for the bow wave
+  uniform sampler2D uShore; // the archipelago's seabed from above (ports/shore.ts)
+  uniform vec4 uShoreFrame, uShoreArea; // its frame (origin x, z, cos, sin) and area (min x, min z, size, baked)
   varying vec3 vWorld;
 
   // variance: slope variance the pixel cannot resolve (becomes roughness); foam: 0–1 whitecap coverage.
@@ -353,6 +356,19 @@ function oceanMaterial(fft: boolean, uniforms: Uniforms, fade = false) {
         // Face contrast fades with distance: far away the faces are sub-pixel and the sea settles on Main ocean.
         float faceFade = 1.0 - smoothstep(60.0, 450.0, dist);
         vec3 body = mix(uMain, uDeep, clamp(max(down, trough * 0.85) + face * 0.7 * faceFade, 0.0, 1.0));
+        // The islands' shallows: the seabed (metres, from the baked shore texture) shelving up to each beach turns the
+        // water turquoise, then sandy right at the edge, following the real coastline.
+        vec2 fd = vWorld.xz - uShoreFrame.xy;
+        vec2 suv = (vec2(fd.x * uShoreFrame.z - fd.y * uShoreFrame.w, fd.x * uShoreFrame.w + fd.y * uShoreFrame.z) - uShoreArea.xy) / uShoreArea.z;
+        float onShore = uShoreArea.w * step(0.0, min(suv.x, suv.y)) * step(max(suv.x, suv.y), 1.0);
+        float seabed = onShore > 0.0 ? texture2D(uShore, suv).r * 12.0 - 10.0 : -20.0;
+        // Subtle and broken up (owner, 2026-10-30: no cyan rings): only the last few metres tint, unevenly.
+        // The shelf shoals over ~100 m (ports/islands.ts): clear water lightening gradually and unevenly over reef and
+        // sand patches, sandy only in the last metre; no uniform band.
+        float patchy = 0.55 + 0.45 * vnoise(vWorld.xz * 0.03) * (0.6 + 0.4 * vnoise(vWorld.xz * 0.11));
+        float shallow = smoothstep(-10.0, -1.0, seabed) * patchy;
+        vec3 clear = mix(body, uSunlit * 0.85, 0.5);
+        body = mix(body, mix(clear, vec3(0.38, 0.46, 0.38), smoothstep(-1.2, -0.1, seabed)), shallow * shallow * 0.5);
         // Hull contact: the water darkens beside the hull (its shadow and the sky it blocks), most under the overhanging
         // stern and bow; a gradual falloff, not a decal edge.
         float hullEnd = smoothstep(7.0, 15.0, abs(sl.y - 0.5));
@@ -387,7 +403,7 @@ function oceanMaterial(fft: boolean, uniforms: Uniforms, fade = false) {
         vec2 wakeTex = wakeIn > 0.0 ? texture2D(uWake, wakeUv).rg : vec2(0.0);
         float wake = wakeTex.r, bowArms = wakeTex.g;
         bool inWake = wake > 0.01 || bowArms > 0.01;
-        float n = (S.foam > 0.003 || hullD < 1.2 || inWake) ? foamNoise(vP0, footprint) : 0.0;
+        float n = (S.foam > 0.003 || hullD < 1.2 || inWake || seabed > -2.2) ? foamNoise(vP0, footprint) : 0.0;
         float edge = 0.1 + min(2.0 * footprint, 0.15);
         float whitecap = S.foam * smoothstep(0.5 - edge, 0.5 + edge, n * 0.7 + S.foam * 0.5);
         // At the hull: foam only where a wave rides up the hull (water above the level the ship floats at), stronger
@@ -421,7 +437,10 @@ function oceanMaterial(fft: boolean, uniforms: Uniforms, fade = false) {
         // The bow waves: thin broken white crests along the arms, with a faint lift of the water under them.
         float armFoam = bowArms * smoothstep(0.45, 0.8, lace * 0.8 + n * 0.4);
         outgoingLight += uSunlit * bowArms * 0.08;
-        float foam = clamp(max(max(whitecap, waterline * 0.55), max(wakeFoam * 0.85, armFoam * 0.7)), 0.0, 1.0) * (1.0 - smoothstep(600.0, 1500.0, dist));
+        // Surf where the sea meets a beach: a broken band that washes in and out with the swell.
+        float wash = 0.5 + 0.5 * sin(uTime * 0.9 + seabed * 2.4 + n * 3.0);
+        float surf = smoothstep(-2.2, -0.4, seabed) * smoothstep(0.35, 0.75, n * 0.8 + wash * 0.45);
+        float foam = clamp(max(max(whitecap, waterline * 0.55), max(max(wakeFoam * 0.85, armFoam * 0.7), surf * 0.75)), 0.0, 1.0) * (1.0 - smoothstep(600.0, 1500.0, dist));
         vec3 foamColor = vec3(0.86, 0.9, 0.93) * (0.75 + 0.25 * max(S.normal.y, 0.0));
         outgoingLight = mix(outgoingLight + uSunlit * whitecap * 0.25, foamColor, foam * 0.9);
 
@@ -482,6 +501,9 @@ const uniforms = {
   uWake: { value: wake.target.texture },
   uWakeArea: { value: wake.area },
   uWakeOn: { value: 0 },
+  uShore: { value: shore.texture },
+  uShoreFrame: { value: shore.frame },
+  uShoreArea: { value: shore.area },
   uShipSpeed: { value: 0 },
   // Swell (both paths)
   uSwell: { value: new Vector4(SWELL.dirX, SWELL.dirZ, SWELL.k, SWELL.amp) },

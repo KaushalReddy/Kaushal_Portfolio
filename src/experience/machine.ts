@@ -1,6 +1,12 @@
 // Pure experience state machine: no runtime imports (content data only), unit-tested with Vitest.
 
+import { island } from "@/content/island";
 import { journey } from "@/content/journey";
+
+/** The districts, and the harbour (a place to look round, no checkpoints): what the island overview offers. */
+const districtIds = new Set<string>([...island.districts.map((d) => d.project), "harbour"]);
+const checkpointIds = (district: string) =>
+  new Set<string>(island.districts.find((d) => d.project === district)?.checkpoints.map((c) => c.id) ?? []);
 
 export type Station = "skills" | "journey" | "projects" | "contact";
 
@@ -15,12 +21,15 @@ export type ExpState =
   | { name: "techExplore"; selected?: string }
   | { name: "departing" }
   | { name: "voyage"; milestone?: string }
-  // Projects (owner, 2026-10-29): the ship sails off and the camera rises to an aerial view (the only state here that
-  // moves her), then a stationary selector where she lies still until a project is confirmed (Phase 6: docking, port).
-  | { name: "projectsReveal" }
-  | { name: "projectSelect"; preview?: string }
+  // Projects (owner, 2026-10-30): ONE island with ONE harbour and four project districts (content/island.ts).
+  /** Her one voyage: departure, a sea-mist transition, the approach and docking (sequences/voyage.ts). */
   | { name: "docking" }
-  | { name: "port"; projectId?: string }
+  /** Docked: the island overview, a free 360° orbit round it; she lies still from here on. */
+  | { name: "island" }
+  /** A district explored: the camera at it, orbiting it, its checkpoints offered. */
+  | { name: "district"; id: string }
+  /** A checkpoint: the camera's short move to its landmark, then its feature's details. */
+  | { name: "checkpoint"; district: string; id: string }
   | { name: "contactApproach" }
   | { name: "contact" }
   | { name: "travelling"; target: Station };
@@ -48,15 +57,14 @@ const SEQUENCE_NEXT: Partial<Record<ExpState["name"], ExpState>> = {
   enteringHelm: { name: "intro" },
   sailReveal: { name: "techExplore" },
   departing: { name: "voyage", milestone: journey[0]?.id }, // Set Sail lands on the journey's first achievement
-  projectsReveal: { name: "projectSelect" },
-  docking: { name: "port" },
+  docking: { name: "island" },
   contactApproach: { name: "contact" },
 };
 
 const STATION_STATE: Record<Station, ExpState> = {
   skills: { name: "techExplore" },
   journey: { name: "voyage", milestone: journey[0]?.id },
-  projects: { name: "port" },
+  projects: { name: "island" }, // never reached: Projects is the arrival or the overview (NAVIGATE above)
   contact: { name: "contact" },
 };
 
@@ -67,9 +75,10 @@ const NAVIGABLE = new Set<ExpState["name"]>([
   "techExplore",
   "departing", // a new destination mid-departure: the ship carries on from where it is
   "voyage",
-  "projectsReveal",
-  "projectSelect",
-  "port",
+  "docking",
+  "island",
+  "district",
+  "checkpoint",
   "contact",
   "travelling",
 ]);
@@ -81,12 +90,13 @@ export function transition(state: ExpState, event: ExpEvent): ExpState {
     return state.name === "fallback" || state.name === "error" ? state : { name: "error" };
   if (event.type === "NAVIGATE") {
     if (!NAVIGABLE.has(state.name)) return state;
-    // Projects: the aerial reveal from wherever she is, never a passage down the route; once under way or there, a
-    // second request is a no-op (the reveal runs once).
-    if (event.target === "projects")
-      return state.name === "projectsReveal" || state.name === "projectSelect"
-        ? state
-        : { name: "projectsReveal" };
+    // Projects: the arrival (the director makes it a camera move alone once she lies docked), or, on the island, back
+    // to its overview; a second request during the arrival is a no-op.
+    if (event.target === "projects") {
+      if (state.name === "docking" || state.name === "island") return state;
+      if (state.name === "district" || state.name === "checkpoint") return { name: "island" };
+      return { name: "docking" };
+    }
     return { name: "travelling", target: event.target };
   }
   if (event.type === "RESTART") {
@@ -121,17 +131,22 @@ export function transition(state: ExpState, event: ExpEvent): ExpState {
     case "voyage":
       if (event.type === "SELECT") return { name: "voyage", milestone: event.id };
       if (event.type === "CLOSE") return { name: "voyage" };
-      if (event.type === "NEXT") return { name: "docking" };
       return state;
-    case "projectSelect":
-      // Previewing a project never moves her; only a confirmed destination will (Phase 6).
-      if (event.type === "SELECT") return { name: "projectSelect", preview: event.id };
-      if (event.type === "CLOSE") return { name: "projectSelect" };
+    case "island":
+      // A district chosen: the camera goes to it (she never moves).
+      return event.type === "SELECT" && districtIds.has(event.id)
+        ? { name: "district", id: event.id }
+        : state;
+    case "district":
+      if (event.type === "SELECT" && checkpointIds(state.id).has(event.id))
+        return { name: "checkpoint", district: state.id, id: event.id };
+      if (event.type === "SELECT" && districtIds.has(event.id)) return { name: "district", id: event.id };
+      if (event.type === "CLOSE") return { name: "island" };
       return state;
-    case "port":
-      if (event.type === "SELECT") return { name: "port", projectId: event.id };
-      if (event.type === "CLOSE") return { name: "port" };
-      if (event.type === "NEXT") return { name: "contactApproach" };
+    case "checkpoint":
+      if (event.type === "SELECT" && checkpointIds(state.district).has(event.id))
+        return { name: "checkpoint", district: state.district, id: event.id };
+      if (event.type === "CLOSE") return { name: "district", id: state.district };
       return state;
     default:
       return state;

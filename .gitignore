@@ -55,3 +55,15 @@ next-env.d.ts
 /assets-src/ship-pinnace-4k/
 /assets-src/wooden_lantern_01/
 /assets-src/gulls/
+
+# Raw Poly Haven (CC0) and Sketchfab downloads, 1.6 GB: the optimised output in public/ is committed, and so is each
+# Sketchfab model's licence file (CC BY; its attribution is in ASSETS.md and /lite). Re-download from ASSETS.md links.
+/assets-src/polyhaven/
+/assets-src/sketchfab/**
+!/assets-src/sketchfab/*/
+!/assets-src/sketchfab/*/license.txt
+# downloaded but not used (the APEX race-control tower is built in code)
+/assets-src/sketchfab/air_traffic_control_tower/
+
+# local screenshots
+/shots/

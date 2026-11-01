@@ -7,7 +7,7 @@ import { profileOf, useExp } from "@/experience/store";
 import { measureHull } from "../ocean/hull";
 import { oceanSim } from "../ocean/fft";
 import { audio } from "@/audio/audio";
-import { ROUTE_LENGTH, routePose, voyage } from "@/experience/route";
+import { routePose, voyage } from "@/experience/route";
 import { DRAFT, INERTIA, poseFromFFT, targetPose } from "./buoyancy";
 import { useTexture } from "@react-three/drei";
 import { DECK_DETAIL, addDeckDetail, prepareDetailTexture } from "./deckDetail";
@@ -52,12 +52,17 @@ const HELM_RATE = 3;
 const STEERAGE = 0.4;
 /** States that play a cinematic: no random hull creaks over them. */
 const CINEMATIC = new Set(["loading", "enteringHelm", "sailReveal", "departing", "travelling"]);
-let lastU = 0;
 let lastX = 0;
 let lastZ = 0;
 let heading: number | null = null;
 let lastYaw = 0;
 let bank = 0;
+/**
+ * 0 at sea, 1 moored at the harbour berth: a sheltered basin takes most of the swell, so she heaves, pitches and rolls
+ * at a quarter there, which keeps her rail on the mooring lines (fixed in the world, scene/ports/islands.ts).
+ */
+let moored = 0;
+const MOORED_MOTION = 0.25;
 let trim = 0;
 const turnTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
@@ -128,8 +133,10 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
     const g = hull.current;
     if (!g) return;
     const step = Math.min(dt, 0.1); // no lurch after a stalled frame
-    // On the route (GSAP owns voyage.u; this loop only reads it and derives speed and heading).
-    routePose(voyage.u, shipPlace);
+    // On the route, or on a voyage to an island (GSAP owns voyage.u / voyage.p; this loop only reads them and
+    // derives speed and heading).
+    if (voyage.course) voyage.course.pose(voyage.p, shipPlace);
+    else routePose(voyage.u, shipPlace);
     const dx = shipPlace.x - lastX;
     const dz = shipPlace.z - lastZ;
     const moved = Math.hypot(dx, dz);
@@ -137,12 +144,7 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
     const ground = step > 0 && !shipPlace.cut ? moved / step : 0;
     if (step > 0) {
       const before = voyage.ground;
-      voyage.speed = MathUtils.damp(
-        voyage.speed,
-        shipPlace.cut ? 0 : ((voyage.u - lastU) * ROUTE_LENGTH) / step,
-        6,
-        step,
-      );
+      voyage.speed = MathUtils.damp(voyage.speed, ground, 6, step); // she only ever sails forward
       voyage.ground = MathUtils.damp(voyage.ground, ground, 6, step);
       trim = MathUtils.damp(
         trim,
@@ -158,7 +160,6 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
     else heading += turnTo(heading, want) * (1 - Math.exp(-HELM_RATE * step));
     shipPlace.yaw = heading;
     const yawRate = step > 0 && !shipPlace.cut ? turnTo(lastYaw, shipPlace.yaw) / step : 0;
-    lastU = voyage.u;
     lastX = shipPlace.x;
     lastZ = shipPlace.z;
     lastYaw = shipPlace.yaw;
@@ -180,15 +181,17 @@ export function Ship({ wheelRef }: { wheelRef: Ref<Group> }) {
     g.position.x = shipPlace.x;
     g.position.z = shipPlace.z;
     g.rotation.y = shipPlace.yaw; // rotation order YXZ: pitch and roll stay the ship's own at any heading
-    g.position.y = MathUtils.damp(g.position.y, pose.y, INERTIA, step);
+    moored = MathUtils.damp(moored, voyage.course && voyage.p >= 1 ? 1 : 0, 0.8, step);
+    const motion = 1 - (1 - MOORED_MOTION) * moored;
+    g.position.y = MathUtils.damp(g.position.y, pose.y * motion, INERTIA, step);
     const t = clock.elapsedTime;
     const way = MathUtils.smoothstep(voyage.ground, UNDER_SAIL.speeds[0], UNDER_SAIL.speeds[1]);
     const sway = (amp: number, period: number, phase = 0) =>
       amp * Math.sin((2 * Math.PI * t) / period + phase);
     const pitch = pose.pitch + trim + way * sway(UNDER_SAIL.pitch, UNDER_SAIL.pitchPeriod, 1);
     const roll = pose.roll + bank + way * (UNDER_SAIL.heel + sway(UNDER_SAIL.roll, UNDER_SAIL.rollPeriod));
-    g.rotation.x = MathUtils.damp(g.rotation.x, pitch, INERTIA, step);
-    g.rotation.z = MathUtils.damp(g.rotation.z, roll, INERTIA, step);
+    g.rotation.x = MathUtils.damp(g.rotation.x, pitch * motion, INERTIA, step);
+    g.rotation.z = MathUtils.damp(g.rotation.z, roll * motion, INERTIA, step);
     g.updateMatrix();
     shipPose.copy(g.matrix);
   });

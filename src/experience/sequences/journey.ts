@@ -2,7 +2,7 @@ import gsap from "gsap";
 import { captureGlide, rig } from "@/scene/CameraRig";
 import { dissolve } from "@/scene/ship/dissolve";
 import { constellation } from "@/scene/tech/icons";
-import { JOURNEY_END_U, ROUTE_LENGTH, hermite, voyage } from "../route";
+import { JOURNEY_END_U, ROUTE_LENGTH, hermite, onRoute, voyage } from "../route";
 import { shotFor } from "./cameras";
 
 // The learning journey (docs/PLAN.md Phase 5; owner, 2026-10-29): a short film. Each entry in content/journey.ts gets
@@ -26,8 +26,12 @@ const DISSOLVE = 1.2;
 /** Whether the film advances by itself (DOM-owned: the Pause control). Reduced motion starts it paused. */
 export const reel = { paused: false };
 
-/** Route progress she may sail on to: ahead only, never beyond the journey stretch (past it she holds still). */
+/**
+ * Route progress she may sail on to: ahead only, never beyond the journey stretch, never off a voyage to an island
+ * (past the stretch, or alongside an island, she holds still while the shots play round her).
+ */
 function cruiseTo(metres: number) {
+  if (!onRoute()) return voyage.u;
   return Math.max(voyage.u, Math.min(voyage.u + metres / ROUTE_LENGTH, JOURNEY_END_U));
 }
 
@@ -64,14 +68,18 @@ export function journeyShot(index: number, advance: () => void, last = false) {
   // Leaving the tech stack (Journey from Skills): it fades off the sail as the camera glides away.
   if (constellation.depart < 1) tl.to(constellation, { depart: 1, duration: 1.2, ease: "power2.out" }, 0);
   // Sailing on: gathering way (or carrying on), leaving the shot at CRUISE (end slope 1).
+  // Docked at the project island she lies still for good: the film's shots play round her, she never sails.
+  const sails = onRoute();
   const from = Math.max(0, voyage.speed);
   const metres = CRUISE * SHOT_SECONDS;
-  tl.to(
-    voyage,
-    { u: cruiseTo(metres), duration: SHOT_SECONDS, ease: hermite((from * SHOT_SECONDS) / metres, 1) },
-    0,
-  );
+  if (sails)
+    tl.to(
+      voyage,
+      { u: cruiseTo(metres), duration: SHOT_SECONDS, ease: hermite((from * SHOT_SECONDS) / metres, 1) },
+      0,
+    );
   if (last) {
+    if (!sails) return tl;
     // The journey is over: she sails through the last shot, then slows smoothly to rest from her cruising speed
     // (start slope 2: an even deceleration) and lies still (owner, 2026-10-30).
     return tl.to(
@@ -80,9 +88,10 @@ export function journeyShot(index: number, advance: () => void, last = false) {
       SHOT_SECONDS,
     );
   }
-  tl.call(() => void (reel.paused || advance()), [], SHOT_SECONDS)
+  tl.call(() => void (reel.paused || advance()), [], SHOT_SECONDS);
+  if (sails)
     // Paused: she eases to a stop, the shot holding.
-    .to(
+    tl.to(
       voyage,
       { u: () => cruiseTo((CRUISE * COAST) / 2), duration: COAST, ease: "power1.out" },
       SHOT_SECONDS,

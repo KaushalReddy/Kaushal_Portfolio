@@ -25,19 +25,16 @@ const WAYPOINTS: readonly [number, number][] = [
 
 /** Each station's waypoint (an index into WAYPOINTS). Later phases add stations here, not to the sailing engine. */
 const STATION_WAYPOINT: Record<Station, number> = { skills: 0, journey: 3, projects: 10, contact: 12 };
-/** The last waypoint of the journey stretch. */
-const JOURNEY_END = 8;
 
-const curve = new CatmullRomCurve3(
-  WAYPOINTS.map(([x, z]) => new Vector3(x, 0, z)),
-  false,
-  "centripetal", // no cusps or overshoot between unevenly spaced points
-);
-
-// Arc-length table: cumulative length at evenly spaced curve parameters, so `u` is distance along the route.
-const SAMPLES = 2000;
-const lengths = new Float64Array(SAMPLES + 1);
-{
+/** A smooth path through `points` (world x, z) with an arc-length table, so its progress (0 … 1) is distance. */
+export function createPath(points: readonly (readonly [number, number])[]) {
+  const curve = new CatmullRomCurve3(
+    points.map(([x, z]) => new Vector3(x, 0, z)),
+    false,
+    "centripetal", // no cusps or overshoot between unevenly spaced points
+  );
+  const SAMPLES = 2000;
+  const lengths = new Float64Array(SAMPLES + 1);
   const a = new Vector3();
   const b = new Vector3();
   curve.getPoint(0, a);
@@ -46,52 +43,62 @@ const lengths = new Float64Array(SAMPLES + 1);
     lengths[i] = lengths[i - 1] + a.distanceTo(b);
     a.copy(b);
   }
+  const length = lengths[SAMPLES];
+  /** Curve parameter t for arc-length progress u (binary search in the table, linear in between). */
+  const tAt = (u: number) => {
+    const target = MathUtils.clamp(u, 0, 1) * length;
+    let lo = 0;
+    let hi = SAMPLES;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (lengths[mid] < target) lo = mid;
+      else hi = mid;
+    }
+    const span = lengths[hi] - lengths[lo] || 1;
+    return (lo + (target - lengths[lo]) / span) / SAMPLES;
+  };
+  const tangent = new Vector3();
+  const point = new Vector3();
+  return {
+    length,
+    /** Progress at point i (the curve passes through each point at an even parameter step). */
+    uAt: (i: number) => lengths[Math.round((i / (points.length - 1)) * SAMPLES)] / length,
+    /** Position (x, z) and heading (yaw; 0 = +z, positive towards +x) at u. Past either end it runs on straight. */
+    pose(u: number, out = { x: 0, z: 0, yaw: 0 }) {
+      const t = tAt(u);
+      curve.getPoint(t, point);
+      curve.getTangent(t, tangent);
+      const beyond = (u - MathUtils.clamp(u, 0, 1)) * length;
+      out.x = point.x + tangent.x * beyond;
+      out.z = point.z + tangent.z * beyond;
+      out.yaw = Math.atan2(tangent.x, tangent.z);
+      return out;
+    },
+  };
 }
+export type Path = ReturnType<typeof createPath>;
+
+const ROUTE = createPath(WAYPOINTS);
 /** Route length (m). */
-export const ROUTE_LENGTH = lengths[SAMPLES];
+export const ROUTE_LENGTH = ROUTE.length;
 
-/** Curve parameter t for arc-length progress u (binary search in the table, linear in between). */
-function tAt(u: number) {
-  const target = MathUtils.clamp(u, 0, 1) * ROUTE_LENGTH;
-  let lo = 0;
-  let hi = SAMPLES;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (lengths[mid] < target) lo = mid;
-    else hi = mid;
-  }
-  const span = lengths[hi] - lengths[lo] || 1;
-  return (lo + (target - lengths[lo]) / span) / SAMPLES;
-}
-
-/** Progress u at a waypoint (the curve passes through each waypoint at an even parameter step). */
-const waypointU = (i: number) => lengths[Math.round((i / (WAYPOINTS.length - 1)) * SAMPLES)] / ROUTE_LENGTH;
+const waypointU = ROUTE.uAt;
 
 /** Each station's progress u along the route. */
 export const STATION_U = Object.fromEntries(
   (Object.keys(STATION_WAYPOINT) as Station[]).map((s) => [s, waypointU(STATION_WAYPOINT[s])]),
 ) as Record<Station, number>;
 
-/** Where the journey stretch ends: the ship cruises on through it while the achievements play (sequences/journey.ts). */
-export const JOURNEY_END_U = waypointU(JOURNEY_END);
-
-const tangent = new Vector3();
-const point = new Vector3();
-
 /**
- * The route at progress u: position (x, z) and heading (yaw, radians; 0 = +z, positive turns towards +x). Past either
- * end the route runs on straight.
+ * Where the journey stretch ends (m along the route): she cruises on through it while the achievements play
+ * (sequences/journey.ts), never into the archipelago beyond (content/ports.ts, laid out from ARCHIPELAGO_AT).
  */
-export function routePose(u: number, out = { x: 0, z: 0, yaw: 0 }) {
-  const t = tAt(u);
-  curve.getPoint(t, point);
-  curve.getTangent(t, tangent);
-  const beyond = (u - MathUtils.clamp(u, 0, 1)) * ROUTE_LENGTH;
-  out.x = point.x + tangent.x * beyond;
-  out.z = point.z + tangent.z * beyond;
-  out.yaw = Math.atan2(tangent.x, tangent.z);
-  return out;
-}
+export const JOURNEY_END_U = 400 / ROUTE_LENGTH;
+/** Where the archipelago's frame lies on the route (m): its islands are placed ahead of here, either side. */
+export const ARCHIPELAGO_AT = 430;
+
+/** The route at progress u: position (x, z) and heading. Past either end it runs on straight. */
+export const routePose = (u: number, out = { x: 0, z: 0, yaw: 0 }) => ROUTE.pose(u, out);
 
 /**
  * The voyage's live values. GSAP owns `u` (route progress), written only by the sequences that mean to sail her (Set
@@ -99,11 +106,23 @@ export function routePose(u: number, out = { x: 0, z: 0, yaw: 0 }) {
  * moves her (sequences/travel.ts). The ship's render loop writes `speed` (m/s along the route) and `ground` (m/s over
  * the sea) from how she moved.
  */
-export const voyage = { u: 0, speed: 0, ground: 0 };
+export const voyage = {
+  u: 0,
+  speed: 0,
+  ground: 0,
+  /** A voyage off the route (to a project island): while set she follows it at progress `p`, not the route. */
+  course: null as Path | null,
+  p: 0,
+};
+
+/** On the route (not on, or at the end of, a voyage to an island): only then may route sequences move her. */
+export const onRoute = () => voyage.course === null;
 
 /** Back to the arrival: the ship at the start of the route, at rest, bow forward. */
 export function resetVoyage() {
   voyage.u = 0;
+  voyage.course = null;
+  voyage.p = 0;
   voyage.speed = 0;
   voyage.ground = 0;
 }

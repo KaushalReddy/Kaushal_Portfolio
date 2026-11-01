@@ -9,7 +9,10 @@ import { initialState, type ExpEvent } from "./machine";
 import { journey } from "@/content/journey";
 import { JOURNEY_END_U, ROUTE_LENGTH, routePose, voyage } from "./route";
 import { CRUISE, SHOT_SECONDS } from "./sequences/journey";
-import { AERIAL } from "./sequences/projects";
+import { island } from "@/content/island";
+import { islandToWorld } from "./archipelago";
+import { revealUi } from "./sequences/sailReveal";
+import { ARRIVAL } from "./sequences/voyage";
 import { useExp } from "./store";
 
 vi.mock("@/audio/audio", () => ({
@@ -241,53 +244,83 @@ function toLastScreen() {
   return run;
 }
 
-test("PROJECTS →: she sails off ahead, stern to the camera, and stops while the camera rises; the reveal runs once", () => {
+const here = () => (voyage.course ? voyage.course.pose(voyage.p) : routePose(voyage.u));
+
+test("PROJECTS →: her one arrival: she departs, the mist carries her on, she comes in and lies alongside the berth", () => {
   toLastScreen();
-  const u0 = voyage.u;
   send({ type: "NAVIGATE", target: "projects" });
-  expect(state()).toBe("projectsReveal");
+  expect(state()).toBe("docking");
   const run = timeline();
-  send({ type: "NAVIGATE", target: "projects" }); // a second click: no second reveal
+  send({ type: "NAVIGATE", target: "projects" }); // a second click: no second arrival
   expect(timeline()).toBe(run);
-  const plan = { start: rig.position.clone() };
-  // Early on the camera is already rolling back along her line while she sails forward, away from it.
-  const shipAt = (u: number) => routePose(u);
-  const s0 = shipAt(voyage.u);
-  run.time(1.5);
-  const fwd = { x: Math.sin(s0.yaw), z: Math.cos(s0.yaw) };
-  const camBack = (rig.position.x - plan.start.x) * fwd.x + (rig.position.z - plan.start.z) * fwd.z;
-  const s1 = shipAt(voyage.u);
-  const shipAhead = (s1.x - s0.x) * fwd.x + (s1.z - s0.z) * fwd.z;
-  expect(camBack).toBeLessThan(-2);
-  expect(shipAhead).toBeGreaterThan(0.5);
-  // She recedes: progress grows smoothly (from rest, to rest) by the recede distance.
-  const at = (t: number) => (run.time(t), voyage.u);
-  expect(at(0.5) - at(0)).toBeLessThan(at(3) - at(2.5)); // gathering way
-  expect(at(6) - at(5.5)).toBeLessThan(at(3.5) - at(3)); // settling
+  const start = here();
+  // Departure: she gathers way from where she lay (no jump), the mist still clear.
+  const at = (t: number) => (run.time(t), here());
+  const a = at(2);
+  expect(Math.hypot(a.x - start.x, a.z - start.z)).toBeLessThan(40);
+  expect(revealUi.mist).toBe(0);
+  // The mist closes, and under it she is carried on; it clears on the approach.
+  run.time(ARRIVAL.departure + 0.38);
+  expect(revealUi.mist).toBeGreaterThan(0.9);
+  run.time(ARRIVAL.departure + 3);
+  expect(revealUi.mist).toBe(0);
+  // The approach: slowing to rest at the berth.
+  const step = (t: number) => {
+    const p = at(t);
+    const q = at(t + 0.5);
+    return Math.hypot(q.x - p.x, q.z - p.z);
+  };
+  expect(step(ARRIVAL.departure + 10)).toBeLessThan(step(ARRIVAL.departure + 3));
   run.progress(1);
-  expect((voyage.u - u0) * ROUTE_LENGTH).toBeCloseTo(AERIAL.recede, 3);
-  // The camera rose into the aerial view, high above the sea and well back.
-  expect(rig.position.y).toBeCloseTo(AERIAL.height, 5);
-  expect(rig.position.y - plan.start.y).toBeGreaterThan(50);
-  expect([rig.follow, rig.shot, rig.anchor]).toEqual([0, -1, 0]); // world-fixed, not riding the ship
-  expect(state()).toBe("projectSelect");
-  expect(seqDone().filter((e) => e.seq === "projectsReveal")).toHaveLength(1);
+  const [bx, bz] = islandToWorld(...island.harbour.berth);
+  expect(Math.hypot(here().x - bx, here().z - bz)).toBeLessThan(0.5);
+  expect(state()).toBe("island");
+  expect(seqDone().filter((e) => e.seq === "docking")).toHaveLength(1);
 });
 
-test("in the selector she lies still indefinitely: no run moves her, old timelines and callbacks cannot restart her", () => {
-  const film = toLastScreen(); // the last journey run, finished; it must never replay her motion
+test("skipping the arrival lands her at the berth, the mist gone, with one completion", () => {
+  toLastScreen();
   send({ type: "NAVIGATE", target: "projects" });
   skipSequence();
-  expect(state()).toBe("projectSelect");
-  const still = voyage.u;
-  // Ten minutes of GSAP time; a stale shot replayed; the journey's play button; a project preview; stale completions.
+  const [bx, bz] = islandToWorld(...island.harbour.berth);
+  expect(Math.hypot(here().x - bx, here().z - bz)).toBeLessThan(0.5);
+  expect(revealUi.mist).toBe(0);
+  expect(state()).toBe("island");
+  expect(seqDone().filter((e) => e.seq === "docking")).toHaveLength(1);
+});
+
+test("docked, she lies still for good: districts, checkpoints, back, the menu and ten minutes never move her", () => {
+  toLastScreen();
+  send({ type: "NAVIGATE", target: "projects" });
+  skipSequence();
+  const still = { ...here() };
+  const check = () => {
+    expect(here().x).toBe(still.x);
+    expect(here().z).toBe(still.z);
+    expect(gsap.getTweensOf(voyage)).toHaveLength(0); // nothing is driving her
+  };
+  for (const d of island.districts) {
+    send({ type: "SELECT", id: d.project });
+    expect(state()).toBe("district");
+    timeline().progress(1);
+    for (const cp of d.checkpoints) {
+      send({ type: "SELECT", id: cp.id });
+      expect(useExp.getState().state).toEqual({ name: "checkpoint", district: d.project, id: cp.id });
+      timeline().progress(1);
+      check();
+    }
+    send({ type: "CLOSE" });
+    send({ type: "CLOSE" });
+    expect(state()).toBe("island");
+  }
   gsap.globalTimeline.totalTime(gsap.globalTimeline.totalTime() + 600);
-  film.progress(1);
-  setJourneyPaused(false);
-  send({ type: "SELECT", id: "apex-f1" });
-  send({ type: "SEQ_DONE", seq: "voyage", runId: 1 });
-  send({ type: "SEQ_DONE", seq: "projectsReveal", runId: 1 });
-  expect(voyage.u).toBe(still);
-  expect(useExp.getState().state).toEqual({ name: "projectSelect", preview: "apex-f1" });
-  expect(gsap.getTweensOf(voyage)).toHaveLength(0); // nothing is driving her
+  for (const target of ["skills", "journey", "projects"] as const) {
+    send({ type: "NAVIGATE", target });
+    skipSequence();
+    check();
+  }
+  // Projects again once docked: the camera alone (no second voyage), straight to the overview.
+  expect(state()).toBe("island");
+  expect(seqDone().filter((e) => e.seq === "docking")).toHaveLength(2);
+  check();
 });

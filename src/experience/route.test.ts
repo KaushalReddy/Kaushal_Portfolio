@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ROUTE_LENGTH, JOURNEY_END_U, STATION_U, hermite, routePose } from "./route";
+import { ARCHIPELAGO_AT, ROUTE_LENGTH, JOURNEY_END_U, STATION_U, hermite, routePose } from "./route";
 
 const DEG = Math.PI / 180;
 
@@ -67,7 +67,7 @@ test("the eases she sails by never run backwards, whatever their end speeds", ()
   expect(hermite(0, 1)(0.5)).toBeCloseTo(0.375, 9);
 });
 
-test("the journey stretch runs from the journey station to well before the projects", () => {
-  expect((JOURNEY_END_U - STATION_U.journey) * ROUTE_LENGTH).toBeGreaterThan(400);
-  expect(JOURNEY_END_U).toBeLessThan(STATION_U.projects);
+test("the journey stretch ends before the archipelago begins", () => {
+  expect(JOURNEY_END_U * ROUTE_LENGTH).toBeLessThan(ARCHIPELAGO_AT);
+  expect(JOURNEY_END_U).toBeGreaterThan(STATION_U.journey);
 });

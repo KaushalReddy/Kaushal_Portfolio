@@ -1,5 +1,7 @@
 "use client";
 
+import { Archipelago, buildIsland } from "./ports/Archipelago";
+import { IslandOrbit } from "./ports/IslandOrbit";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useGLTF, useProgress } from "@react-three/drei";
 import { Canvas, useFrame } from "@react-three/fiber";
@@ -13,6 +15,7 @@ import { watchTabVisibility } from "@/experience/visibility";
 import { hasWebGL2 } from "@/lib/webgl";
 import { Controls } from "@/ui/Controls";
 import { IntroPanel } from "@/ui/IntroPanel";
+import { IslandGuide } from "@/ui/IslandGuide";
 import { JourneyReel } from "@/ui/JourneyReel";
 import { RevealInput } from "@/ui/RevealInput";
 import { TechConstellation } from "@/ui/TechConstellation";
@@ -63,7 +66,10 @@ export default function Experience() {
   const profile = useExp((s) => profileOf(s));
   // Arrival waits for shader warm-up (WarmUp), so the governor never sees compile hitches.
   const [warm, setWarm] = useState(false);
-  const onWarm = useCallback(() => setWarm(true), []);
+  const onWarm = useCallback(() => {
+    buildIsland(); // still loading: its seconds of work land behind the loading screen, not on the live scene
+    setWarm(true);
+  }, []);
   const paused = useExp((s) => s.paused);
 
   useEffect(() => {
@@ -151,6 +157,16 @@ export default function Experience() {
                 <WarmUp onReady={onWarm} />
                 {warm && <Director wheel={wheel} />}
               </Suspense>
+              {/* The island loads after arrival is ready, in the background: nothing shows it before Projects.
+                  shortcut: a Projects click within the first seconds could reach the island before it has loaded;
+                  gate docking on it if that shows up on slow phones. */}
+              {warm && (
+                <Suspense fallback={null}>
+                  <Archipelago />
+                  <IslandOrbit />
+                  <IslandReady />
+                </Suspense>
+              )}
             </Canvas>
           </CanvasBoundary>
         </div>
@@ -161,8 +177,21 @@ export default function Experience() {
       <IntroPanel />
       <TechConstellation />
       <JourneyReel />
+      <IslandGuide />
       <RevealInput />
       {process.env.NODE_ENV !== "production" && <DevOverlay />}
     </>
   );
+}
+
+/** Marks the island ready once it has drawn a frame (its shaders compiled): the e2e tests wait on it. */
+function IslandReady() {
+  const done = useRef(false);
+  useFrame(() => {
+    if (done.current) return;
+    done.current = true;
+    // useFrame runs before this frame's render: flag it on the next frame, once the island has been drawn.
+    requestAnimationFrame(() => useExp.setState({ islandReady: true }));
+  });
+  return null;
 }
