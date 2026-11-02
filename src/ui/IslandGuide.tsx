@@ -278,6 +278,15 @@ function Controls({ back }: { back: boolean }) {
       <button type="button" className={glass} onClick={() => (orbitInput.reset = true)}>
         Reset view
       </button>
+      {!back && (
+        <button
+          type="button"
+          className={glass}
+          onClick={() => (orbitInput.view = islandOrbit.focus?.alt?.view ?? null)}
+        >
+          Top view
+        </button>
+      )}
       <p className={`${kicker} ${shadow} tracking-[0.18em] normal-case max-md:hidden`}>
         Drag to look all round · scroll to zoom · arrow keys and +/−
       </p>

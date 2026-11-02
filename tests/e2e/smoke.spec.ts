@@ -96,7 +96,7 @@ test("lite credits every CC-BY model", async ({ page }) => {
     "href",
     "https://sketchfab.com/aryan_yadav",
   );
-  await expect(credits.getByRole("link", { name: "CC BY 4.0" })).toHaveCount(11);
+  await expect(credits.getByRole("link", { name: "CC BY 4.0" })).toHaveCount(13);
   for (const title of ["Japanese Temple", "Japanese Torii Gate", "Sakura Tree 01", "Coconut Palm"])
     await expect(credits).toContainText(title);
 });

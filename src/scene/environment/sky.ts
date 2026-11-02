@@ -9,6 +9,7 @@ export const SKY_BAND = {
 /** Elevation range covered by the band crop (degrees): horizon − 3° up to 45°. */
 export const BAND_DEG = { bottom: -2.988, top: 45 };
 export const ZENITH_FILL = "#7f8fb1"; // band top-row average, faded in above 45°
+export const HORIZON_FILL = "#979cab"; // the band's horizon-row (0.6°) average, below the horizon
 /** Fog: chosen so the tone-mapped far ocean renders as the backdrop just above the horizon (≈ rgb 124 129 148, measured on screen). */
 export const HORIZON_FOG = "#868b9d";
 

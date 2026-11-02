@@ -10,6 +10,16 @@ const state = (page: Page) => page.locator("[data-exp-state]");
 // Small viewport: software WebGL renders the helm at seconds per frame at full size, and every input waits a frame.
 test.use({ viewport: { width: 480, height: 320 } });
 
+/**
+ * Opens the experience and lets the island finish loading first: it loads in the background after arrival, and on
+ * software WebGL its textures and shaders hold the page for minutes, so a drag or click landing then is applied late
+ * (as in voyage.spec.ts).
+ */
+async function open(page: Page) {
+  await page.goto("/?test=fast&step=1");
+  await expect(state(page)).toHaveAttribute("data-island-ready", "true", { timeout: 240_000 });
+}
+
 async function toHelm(page: Page) {
   await page.getByRole("button", { name: "Begin Voyage" }).click();
   await expect(state(page)).toHaveAttribute("data-exp-state", "intro");
@@ -42,7 +52,7 @@ async function drag(page: Page, from: [number, number], to: [number, number]) {
 test("arrival: drag orbits all the way round the ship under a grab cursor, and the glide starts from there", async ({
   page,
 }) => {
-  await page.goto("/?test=fast&step=1");
+  await open(page);
   await expect(state(page)).toHaveAttribute("data-exp-state", "arrival");
   await expect(page.locator("canvas")).toHaveCSS("cursor", "grab");
   await drag(page, [400, 160], [250, 120]);
@@ -55,7 +65,7 @@ test("arrival: drag orbits all the way round the ship under a grab cursor, and t
 test("helm: a drag on the wheel spins it (and never orbits); the mouse looks around elsewhere", async ({
   page,
 }) => {
-  await page.goto("/?test=fast&step=1");
+  await open(page);
   await toHelm(page);
   const hub = await read<{ x: number; y: number; radius: number }>(page, "wheelOnScreen()");
   const r = hub.radius * 0.7;
@@ -78,7 +88,7 @@ test("helm: a drag on the wheel spins it (and never orbits); the mouse looks aro
 });
 
 test("the wheel's DOM mirror turns it with the arrow keys", async ({ page }) => {
-  await page.goto("/?test=fast&step=1");
+  await open(page);
   await toHelm(page);
   const mirror = page.getByRole("button", { name: "Turn the wheel" });
   await mirror.focus();
@@ -93,7 +103,7 @@ test.describe("reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
 
   test("orbit stops on release, there is no look-around and the wheel has no momentum", async ({ page }) => {
-    await page.goto("/?test=fast&step=1");
+    await open(page);
     await expect(state(page)).toHaveAttribute("data-exp-state", "arrival");
     await drag(page, [400, 160], [300, 160]);
     const released = await read(page, "orbit().az");
@@ -123,7 +133,7 @@ test.describe("touch", () => {
     test.slow(); // every CDP touch event waits for a frame, seconds each on software GL: it neared the 120 s timeout
     // Touch devices default to the adaptive sea, whose roll swings the wheel across the slow software-GL frames
     // between reading its position and touching it; step 1's calmer FFT sea keeps the target still.
-    await page.goto("/?test=fast&step=1");
+    await open(page);
     await toHelm(page);
     const cdp = await page.context().newCDPSession(page);
     const touch = async (points: [number, number][]) => {
