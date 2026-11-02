@@ -64,6 +64,7 @@ next-env.d.ts
 !/assets-src/sketchfab/*/license.txt
 # downloaded but not used (the APEX race-control tower is built in code)
 /assets-src/sketchfab/air_traffic_control_tower/
+/assets-src/sketchfab/cliff_shrub_for_terrain/
 
 # local screenshots
 /shots/

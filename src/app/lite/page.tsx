@@ -91,6 +91,22 @@ const CREDITS = [
     changes: "blossom texture edges filled, recentred, textures reduced to 1024 and re-encoded, rescaled",
   },
   {
+    title: "Realistic Tree 2 Free",
+    url: "https://sketchfab.com/3d-models/realistic-tree-2-free-2cd58e603ae542c78dd9cada46496921",
+    author: "Next Spring",
+    authorUrl: "https://sketchfab.com/NextSpring",
+    changes:
+      "leaf texture edges filled, recentred, textures reduced to 1024 and re-encoded, rescaled; impostor views baked",
+  },
+  {
+    title: "Pine Tree",
+    url: "https://sketchfab.com/3d-models/pine-tree-d45218a3fab349e5b1de040f29e7b6f9",
+    author: "evolveduk",
+    authorUrl: "https://sketchfab.com/evolveduk",
+    changes:
+      "needle texture edges filled, recentred, textures reduced to 1024 and re-encoded, rescaled; impostor views baked",
+  },
+  {
     title: "Coconut Palm",
     url: "https://sketchfab.com/3d-models/coconut-palm-26e787f2ff2e4c0fb004c3b0210805a3",
     author: "evolveduk",

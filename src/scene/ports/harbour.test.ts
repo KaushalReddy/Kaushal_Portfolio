@@ -80,7 +80,7 @@ test("the way in is unobstructed: her hull never touches the pier, jetties, moor
   }
   const end = pose(course, 1);
   expect(Math.abs(end.yaw)).toBeLessThan(0.03); // lying straight along the pier
-});
+}, 30_000); // 200 hull poses: under a second alone, yet past Vitest's 5 s default when the CPU is heavily shared
 
 test("the harbour mouth is wide: at least three of her beams between the breakwater mounds", () => {
   const [a, b] = HARBOUR.arms.map((arm) => arm[arm.length - 1]);

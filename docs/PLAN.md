@@ -147,6 +147,31 @@ The site is a fixed full-screen canvas, so ScrollTrigger (needs a real scrolling
 - **Tests** (`forest.test.ts`): every species present, thousands of trees; none on built ground beyond its soft edge, in the sea or at the waterline; firs only above 70 m; nothing above the treeline.
 - **Not done:** district architecture (separate passes); district lawns are still flat and plain (their landscaping belongs to the district passes).
 
+### Island polish (Phase 6, 2026-11-01, after owner review)
+
+- **Owner direction 2026-11-01:** the forest still read as a carpet from the overview; realistic forest zones with clearings and visible floor, coherent geology, PBR ground materials, natural district boundaries; no layout change.
+- **Forest** (`plantForest`, `forestMatrices`): ≈ 2,700 trees (was ≈ 5,500) on a 7.5 m grid; density = forest × stand density (open, park-like ground to dense woods, ≈ 130 m noise) × glades; zones: windswept low trees on the coast, broadleaf stands inland with young trees at their edges, firs from ≈ 70 m and round the hillside temple, sparse low scrub round the circuit; heights ±15 % per tree and one in twenty-five an emergent (+30 %).
+- **Tree shade** (`treeShade`): every crown's shadow (palms and cherries too) cast along the scene's sun into a 2048² raster over the island (0.6 m a texel), its centre carried off by the crown's height over the sun's elevation and stretched along the sun's way, plus shade at each trunk; the terrain shader darkens the ground by it (one sample), on any slope.
+- **Ground** (`groundMaterial`): six layers with normal maps, CC0 Poly Haven sets in KTX2 (2.1 MB): aerial beach, rocks, grass, dirt (soil: moderate slopes below the crags, scree high up, bare patches), coastal rocks (rocky shores), forest leaves (the forest floor close to the camera; shaded litter afar); rock per pixel on steep ground from a noise-broken threshold, triplanar; rock and soil toned cool and grey. Built ground is painted only from about half its weight (its soft margins show the natural ground).
+- **Not done:** cliffs use an aerial rock photograph projected sideways (a side-on cliff texture at island scale would need a larger source); district lawns are flat (their landscaping belongs to the district passes).
+
+### Island refinement, task 1 (Phase 6, 2026-11-02)
+
+- **Baseline first** (dev build, headless Chrome on Metal, 1440×900 at 2× pixels, quality step 5, GPU timer queries on the main render): the island is GPU-bound (CPU ≈ 2.5–6 ms a frame); shadows are off at step 5 and elsewhere cover only the ship's 52 m frustum (the island's tree shade is baked); hiding layers pointed at the palms and cherries (full models with cut-out leaves at every distance) as the largest single cost, but measured back to back in the same conditions they were ≈ 1.4 ms of the overview's ≈ 29 ms: the rest is the pixel cost of the terrain, ocean and the rest of the scene at this resolution. The machine was heavily loaded throughout (swap 6 GB, load averages 9–99), so single figures swing ±30 %.
+- **Palms and cherries:** full models within 220 m of the camera (per 300 m cell), impostors of the same models beyond (baked from the Sketchfab sources like the forest): overview 2.65 → 1.48 M triangles, 286 → 247 draw calls, GPU 29.0 → 27.6 ms (median of 3 alternated runs); harbour 27.8 → 27.5 ms.
+- **Terrain shader:** normal maps only within ≈ 450 m (their small mips are flat beyond), one colour sample instead of two beyond 650 m.
+- **Erosion** (`erode`): 120,000 droplets on the 4 m height grid carve gullies and spurs into natural slopes and leave small fans at their feet (each cell ±10 m at most); districts, quay, roads, harbour basin and shore masked out; ≈ 0.2 s of the island build (2.2–2.4 s in all).
+- **Not done:** the remaining GPU cost (terrain and ocean fill) needs its own measured work (e.g. a baked far-terrain colour); cliffs still use the aerial rock photograph sideways; more trails.
+
+### Island landscape upgrade (Phase 6, 2026-11-02)
+
+- **Mountain:** broad ridgelines with a few prominent peaks (crest height 120–190 m, gentler ridged accents; the "crag" relief larger and softer), a wider back flank; the spur footpath's viewpoint moved 8 m down the spur to stay within a footpath's gradient (road tests).
+- **Rock lighting:** the ground material's sky fill restored (envMapIntensity 0.25 → 0.7; the low value suited the old canopy surface and left slopes facing away from the sun nearly black); rock albedo lighter, still cool grey.
+- **Trees with geometry where close views look:** Sketchfab CC BY "Realistic Tree 2 Free" (Next Spring, 4.7k faces) and "Pine Tree" (evolveduk, 5.6k faces), licences checked on their model pages; seven in ten forest trees at the forest's edges within 1.3 radii of each district (and 200 m of the harbour) are these models (≈ 170 broadleaf, ≈ 60 pines; pines where firs would grow); full models within 220 m (per 300 m cell), impostors of the same models beyond; foliage toned to the forest. The Poly Haven species keep the forest's interior and the mountain.
+- **Cherries** only round ReConnect: its gardens and 25 along the forest's edge within 0.75 of its radius (were 70 over the hillside).
+- **Far ground colour cache** (`bakeGround`): the ground's far colour baked once from above into a 2048² half-float texture; beyond 900 m the terrain reads it instead of blending six layers (overview GPU 22.5 → 20.3 ms, harbour 19.6 → 18.7, median of 3 alternated runs). The ground shader keeps to 14 texture samplers (sand and forest-floor normal maps dropped: Apple GPUs allow 16 per fragment shader).
+- **Verified, not changed:** the offshore islets sit in the water with rocky shores.
+
 ## Stack (pinned)
 
 next 16.4 · react/react-dom ~19.3 · typescript ~5.9 · tailwindcss 4 · three ~0.186 · @react-three/fiber ~9.8 · @react-three/drei ~10.7 · gsap ~3.15 · @gsap/react ~2.1 · howler 2.2.4 · zustand ~5.0 · Dev: vitest 5, @playwright/test, prettier, eslint-config-next.
